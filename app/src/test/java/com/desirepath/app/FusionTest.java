@@ -86,7 +86,7 @@ public class FusionTest {
         a(root,"sessions").put(session);
         put(root,"schema",2);
         Fusion.migrate(root);
-        assertEquals(4,root.optInt("schema"));
+        assertEquals(Fusion.SCHEMA,root.optInt("schema"));
         JSONObject migrated=at(a(root,"sessions"),0);
         assertTrue(a(migrated,"processHistory").length()>0);
         assertTrue(a(migrated,"mappingHistory").length()>0);

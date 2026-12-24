@@ -17,6 +17,24 @@ public class ProcessTemplateTest {
         assertTrue(prompt.contains("从属于上方模板的写作要求"));
         assertTrue(prompt.contains("不得改写成对现实目标或现实行动的说明"));
         assertTrue(prompt.contains("角色扮演正文"));
+        assertTrue(prompt.contains("可以用角色名称"));
+        assertFalse(prompt.contains("只检索通用公开资料"));
+    }
+    @Test public void searchUsesRoleAndThemeWithoutPrivateExtras(){
+        JSONObject p=Domain.defaultParams();
+        put(p,"role","演员甲");put(p,"scene","书房");put(p,"types",arr("温柔"));put(p,"extraRequirements","私人补充不该进搜索");
+        String prompt=ProcessTemplate.render(obj("goalTitle","读完一本书","params",p,"path",obj("actions",arr("a"))),"{{角色}}",true);
+        assertTrue(prompt.contains("演员甲"));
+        assertTrue(prompt.contains("读完一本书"));
+        assertTrue(prompt.contains("书房"));
+        assertTrue(prompt.contains("温柔"));
+        assertTrue(prompt.contains("不要把目标详情、证据、反馈、其他要求或其他私人数据放进搜索词"));
+        assertTrue(prompt.contains("虚构角色扮演"));
+        assertTrue(prompt.contains("relatedWorks"));
+        String azure=ProcessTemplate.render(obj("goalTitle","读完一本书","params",p),"{{角色}}",false);
+        assertTrue(azure.contains("本次不进行联网搜索"));
+        assertTrue(azure.contains("relatedWorks 必须是空数组"));
+        assertFalse(azure.contains("可以用角色名称"));
     }
     @Test public void blankDefaults(){
         assertEquals(ProcessTemplate.DEFAULT,ProcessTemplate.resolve("  "));
@@ -33,7 +51,8 @@ public class ProcessTemplateTest {
         for(String text:new String[]{"角色：Alex","身份：职业甲","性爱类型：甲、乙","目标/场景：场景测试",
                 "前戏时长：长","姿势数量：4","指定姿势：名称甲、名称乙","其他要求：补充测试"})
             assertTrue(text,body.contains(text));
-        assertFalse(body.contains("{"));assertFalse(prompt.contains("OLDGOAL"));
+        assertFalse(body.contains("{"));assertFalse(body.contains("OLDGOAL"));
+        assertTrue(prompt.contains("目标「OLDGOAL」"));
     }
     @Test public void oldSessionUsesGoal(){
         String text=ProcessTemplate.render(obj("params",obj("role","JULIA"),"goalTitle","阅读目标"),null);

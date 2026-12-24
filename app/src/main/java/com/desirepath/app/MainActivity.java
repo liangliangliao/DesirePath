@@ -151,7 +151,8 @@ public class MainActivity extends Activity {
     void configure(JSONObject g,JSONObject path){
         screen("旅程配置",s(path,"title"),()->goalDetail(g),false);
         JSONObject p=o(g,"params");LinearLayout c=card();heading(c,"角色与过程参数");
-        EditText role=edit(c,"角色名称",s(p,"role"),"JULIA",false);EditText identity=edit(c,"角色身份（职业 / 关系 / 幻想 / 自定义）",s(p,"identity"),"虚构成年角色",false);
+        EditText role=edit(c,"角色 / AV 女优名称",s(p,"role"),"JULIA",false);EditText identity=edit(c,"角色身份（职业 / 关系 / 幻想 / 自定义）",s(p,"identity"),"虚构成年角色",false);
+        muted(c,"可填写自定义成年角色或 AV 女优名称。选择 xAI 生成过程时，会用该名称和本次主题检索公开作品，并把核对过的链接附在过程下方。选择 Azure 时不会搜索作品。");
         EditText context=edit(c,"目标 / 场景（可选）",s(p,"scene"),"留空使用当前目标："+s(g,"title"),true);
         Multi types=new Multi(c,"性爱类型（多选）",new String[]{"温柔","激烈","捆绑","支配"},a(p,"types"));
         Spinner foreplay=select(c,"前戏时长",new String[]{"短","中","长"},s(p,"foreplay"));
@@ -192,7 +193,7 @@ public class MainActivity extends Activity {
     }
     void activate(JSONObject x){JSONArray all=a(data,"sessions");for(int i=0;i<all.length();i++){JSONObject other=at(all,i);if(other!=x&&"active".equals(s(other,"status")))put(other,"status","paused");}put(x,"status","active");save();openSession(x);}
     String template(){return ProcessTemplate.resolve(store.prefs.getString("processTemplate",null));}
-    String renderProcess(JSONObject x){return ProcessTemplate.render(x,template());}
+    String renderProcess(JSONObject x){return ProcessTemplate.render(x,template(),!processUsesAzure());}
     void editTemplate(JSONObject session){
         LinearLayout panel=vertical();panel.setPadding(dp(20),dp(10),dp(20),dp(10));
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);
@@ -232,7 +233,8 @@ public class MainActivity extends Activity {
         if(rows.length()==0)btn(c,"编辑并预览过程提示词",false,()->editTemplate(x));
         if(stages.length()==0){
             muted(c,"第一步：把所选路径的行动与机制交给 AI，生成围绕这些机制展开的过程。");
-            btn(c,"生成详细过程",true,()->runProcessAi("生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions")));markProcessProvider(x);Archive.recordProcess(x,"generate");save();openSession(x);}));
+            muted(c,processUsesAzure()?"当前使用 Azure，生成时按所填角色名称写作，不会联网搜索相关作品。":"当前使用 xAI。生成时会用角色名称和本次主题搜索公开作品，并只保留搜索结果中实际出现的链接。");
+            btn(c,"生成详细过程",true,()->runProcessAi("生成角色扮演过程",renderProcess(x),result->{applyProcess(x,result,"generate");}));
         }else{
             JSONArray beats=rows.length()>0?rows:Fusion.beatsFromStages(stages,a(o(x,"path"),"actions"));
             for(int i=0;i<beats.length();i++){
@@ -242,12 +244,40 @@ public class MainActivity extends Activity {
                 for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));}
                 if(i<rows.length())mappingCard(sc,at(rows,i));
             }
-            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runProcessAi("重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions")));markProcessProvider(x);Archive.recordProcess(x,"regenerate");put(x,"mapping",arr());save();openSession(x);}));}
+            showWorks(x);
+            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runProcessAi("重新生成角色扮演过程",renderProcess(x),r->{applyProcess(x,r,"regenerate");}));}
             else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"单独复核映射",false,()->auditSaved(x,0));btn(action,"重新映射",false,()->mapNow(x,0,""));}
             btn(action,"查看过程与映射历史",false,()->viewArchive(x,()->openSession(x)));
         }
         if(stages.length()==0&&(a(x,"processHistory").length()>0||a(x,"mappingHistory").length()>0))
             btn(c,"查看过程与映射历史",false,()->viewArchive(x,()->openSession(x)));
+    }
+    void applyProcess(JSONObject x,JSONObject result,String reason){
+        put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions")));
+        Works.attach(x,Works.accept(result,processUsesAzure()));
+        markProcessProvider(x);
+        Archive.recordProcess(x,reason);
+        if("regenerate".equals(reason))put(x,"mapping",arr());
+        save();openSession(x);
+    }
+    void showWorks(JSONObject holder){
+        LinearLayout works=card();heading(works,"相关作品");
+        muted(works,Works.summary(holder));
+        JSONArray rows=a(holder,"relatedWorks");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=at(rows,i);String url=Works.normalize(s(row,"url"));
+            if(url.isEmpty())continue;
+            TextView link=txt(s(row,"title")+"\n"+url,15,GOLD,true);
+            link.setPadding(0,dp(8),0,dp(8));
+            link.setOnClickListener(v->openLink(url));
+            add(works,link,4);
+        }
+    }
+    void openLink(String url){
+        String safe=Works.normalize(url);
+        if(safe.isEmpty()){toast("链接无效");return;}
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(safe)));}
+        catch(Exception e){toast("无法打开链接");}
     }
     void replaceSession(JSONObject x,JSONObject next){
         JSONArray sessions=a(data,"sessions");
@@ -419,6 +449,7 @@ public class MainActivity extends Activity {
             muted(c,"过程机制："+s(stage,"mechanism"));
             if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));
         }
+        showWorks(item);
         JSONArray mappings=a(x,"mappingHistory");
         boolean linked=false;
         for(int i=0;i<mappings.length();i++){
@@ -447,6 +478,12 @@ public class MainActivity extends Activity {
             paragraph(c,s(stage,"narrative"));
             muted(c,"过程机制："+s(stage,"mechanism"));
         }
+        JSONObject works=item;
+        if(!item.has("relatedWorks")&&!processId.isEmpty()){
+            JSONObject owned=Archive.findProcess(x,processId);
+            if(owned!=null)works=owned;
+        }
+        showWorks(works);
         JSONArray rows=a(item,"mapping");
         for(int i=0;i<rows.length();i++){
             JSONObject row=at(rows,i);LinearLayout c=card();
@@ -851,7 +888,7 @@ public class MainActivity extends Activity {
             applyScreenshotPolicy();
         }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.15");
+        muted(privacy,"DesirePath V2.6.16");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}

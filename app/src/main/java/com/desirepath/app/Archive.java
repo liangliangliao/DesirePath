@@ -23,6 +23,7 @@ final class Archive {
         JSONArray history=processHistory(session);
         String id="P"+(history.length()+1);
         JSONObject row=obj("id",id,"kind","process","reason",reason,"time",time,"process",copy(process));
+        Works.copyOnto(row,session);
         if(!s(session,"processProviderUsed").isEmpty())put(row,"provider",s(session,"processProviderUsed"));
         history.put(row);
         put(session,"processId",id);
@@ -39,6 +40,7 @@ final class Archive {
         String processId=s(session,"processId");
         JSONObject row=obj("id",id,"kind","mapping","reason",reason,"time",time,
             "mapping",copy(mapping),"process",copy(a(session,"process")));
+        Works.copyOnto(row,session);
         if(!s(session,"mappingProviderUsed").isEmpty())put(row,"provider",s(session,"mappingProviderUsed"));
         else if(!s(session,"processProviderUsed").isEmpty())put(row,"provider",s(session,"processProviderUsed"));
         if(!processId.isEmpty()){
@@ -120,7 +122,7 @@ final class Archive {
     static void snapshotCurrent(JSONObject session){
         JSONArray processes=processHistory(session);
         if(a(session,"process").length()>0){
-            boolean same=processes.length()>0&&a(at(processes,processes.length()-1),"process").toString().equals(a(session,"process").toString());
+            boolean same=processes.length()>0&&a(at(processes,processes.length()-1),"process").toString().equals(a(session,"process").toString())&&Works.same(at(processes,processes.length()-1),session);
             if(!same)recordProcess(session,"before-restore");
         }
         JSONArray mappings=mappingHistory(session);
@@ -157,6 +159,7 @@ final class Archive {
         snapshotCurrent(session);
         put(session,"process",copy(a(record,"process")));
         put(session,"processId",s(record,"id"));
+        Works.copyOnto(session,record);
         if(!mappingMatchesProcess(session)){
             put(session,"mapping",arr());
             session.remove("mappingId");
@@ -169,14 +172,15 @@ final class Archive {
     static void restoreMapping(JSONObject session,JSONObject record){
         snapshotCurrent(session);
         JSONArray process=a(record,"process");
-        if(process.length()==0&&!s(record,"processId").isEmpty()){
-            JSONObject owned=findProcess(session,s(record,"processId"));
-            if(owned!=null)process=a(owned,"process");
-        }
+        JSONObject owned=null;
+        if(!s(record,"processId").isEmpty())owned=findProcess(session,s(record,"processId"));
+        if(process.length()==0&&owned!=null)process=a(owned,"process");
         if(process.length()>0){
             put(session,"process",copy(process));
             if(!s(record,"processId").isEmpty())put(session,"processId",s(record,"processId"));
         }
+        if(record.has("relatedWorks")||!s(record,"worksStatus").isEmpty())Works.copyOnto(session,record);
+        else if(owned!=null)Works.copyOnto(session,owned);
         put(session,"mapping",copy(a(record,"mapping")));
         put(session,"mappingId",s(record,"id"));
         if(!s(record,"processId").isEmpty())put(session,"mappingProcessId",s(record,"processId"));

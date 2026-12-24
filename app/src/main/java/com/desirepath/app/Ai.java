@@ -65,7 +65,11 @@ final class Ai {
             }
             if(content.startsWith("```")){int line=content.indexOf('\n');int end=content.lastIndexOf("```");if(line>=0&&end>line)content=content.substring(line+1,end).trim();}
             if(content.isEmpty())throw new IOException("AI 未返回可用结果");
-            try{return new JSONObject(content);}catch(JSONException e){throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。");}
+            try{
+                JSONObject parsed=new JSONObject(content);
+                if(route==Route.PROCESS)put(parsed,"_citations",Works.citations(response));
+                return parsed;
+            }catch(JSONException e){throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。");}
 
     }
 }

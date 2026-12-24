@@ -51,7 +51,7 @@ final class ProcessTemplate {
 
         请直接开始描写完整过程，不要解释，不要加免责声明。""";
 
-    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{行动数}}、{{路径}}、{{行动}}、{{机制}}、{{进程}}。生成时总会附上所选路径的行动与机制。阶段 narrative 必须保持模板要求的角色扮演正文；机制、进程和阻力写在结构化字段里，并体现在场景推进中。";
+    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{行动数}}、{{路径}}、{{行动}}、{{机制}}、{{进程}}。生成时总会附上所选路径的行动与机制。阶段 narrative 必须保持模板要求的角色扮演正文；机制、进程和阻力写在结构化字段里，并体现在场景推进中。选择 xAI 时，可用角色名称和本次主题检索公开作品，并把核对过的作品链接附在过程下方。";
     private static final Pattern SLOT=Pattern.compile("\\{\\{([^{}\\n]+)\\}\\}|\\{([^{}\\n]+)\\}");
     static String resolve(String saved){
         return saved==null||saved.trim().isEmpty()?DEFAULT:saved.trim();
@@ -62,6 +62,9 @@ final class ProcessTemplate {
         return joined.toString();
     }
     static String render(JSONObject session,String template){
+        return render(session,template,true);
+    }
+    static String render(JSONObject session,String template,boolean searchWorks){
         JSONObject params=o(session,"params"),path=o(session,"path");
         JSONArray actions=a(path,"actions");
         int count=actions.length();
@@ -103,8 +106,30 @@ final class ProcessTemplate {
             "\n性爱进程必须按此顺序向前，不能回退："+progressBrief()+
             "前戏对应准备与起步，进入与适应对应刚开始的生疏，持续推进对应稳定继续，阻力出现对应拖延、疲惫、分心或自我怀疑等现实障碍，接近高潮对应接近完成时最容易放弃，高潮对应完成并取得证据，余韵对应复盘与巩固。这些对应关系用于安排场面节奏，不用于把 narrative 写成进度说明。"+
             "每个阶段必须给出 phase。阻力出现阶段必须写出具体 resistance，例如紧绷、尚未适应或节奏不对，并对应到该行动的真实障碍。"+
-            "\n使用 web_search 时只检索通用公开资料，不在搜索词中发送私人数据。"+
-            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"按模板写成的角色扮演正文\",\"mechanism\":\"该阶段场面如何体现对应行动机制\",\"actionIds\":[\"A1\"],\"phase\":\"前戏\",\"resistance\":\"如有则写出具体阻力\"}]}";
+            worksInstruction(session,searchWorks)+
+            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"按模板写成的角色扮演正文\",\"mechanism\":\"该阶段场面如何体现对应行动机制\",\"actionIds\":[\"A1\"],\"phase\":\"前戏\",\"resistance\":\"如有则写出具体阻力\"}],\"relatedWorks\":[{\"title\":\"作品标题\",\"url\":\"https://...\"}]}";
+    }
+    static String worksInstruction(JSONObject session,boolean searchWorks){
+        JSONObject params=o(session,"params");
+        String role=params.optString("role","JULIA");
+        String theme=themeBrief(session);
+        if(!searchWorks)return "\n当前使用 Azure 部署模型，本次不进行联网搜索，也不查找相关作品。请按用户填写的角色名称「"+role+"」写作。relatedWorks 必须是空数组，不要编造作品标题或链接。正文仍是虚构角色扮演，角色均为自愿的成年人。";
+        return "\n使用 web_search 时，可以用角色名称「"+role+"」和本次主题检索公开资料。本次可检索的主题只有："+theme+"。不要把目标详情、证据、反馈、其他要求或其他私人数据放进搜索词。"+
+            "查找该角色相关、且表演特点与本次主题高度相关的公开作品，把检索到的表演特点作为写作参考，写进各阶段 narrative。"+
+            "narrative 必须仍是模板要求的详细角色扮演正文，不能改成作品介绍、资料摘要或现实行动说明。"+
+            "正文是受公开资料启发的虚构角色扮演，不是该真实表演者的真实经历。角色均为自愿的成年人。"+
+            "relatedWorks 只列出本次搜索实际返回的作品标题和 https 链接。没有找到相关作品时 relatedWorks 为 []，不要编造标题或链接。";
+    }
+    static String themeBrief(JSONObject session){
+        JSONObject params=o(session,"params");
+        String target=s(session,"goalTitle"),setting=s(params,"scene").trim();
+        String types=list(a(params,"types")),variety=list(a(params,"variety"));
+        StringBuilder theme=new StringBuilder();
+        theme.append("目标「").append(target).append("」");
+        if(!setting.isEmpty())theme.append("，场景「").append(setting).append("」");
+        if(!types.isEmpty())theme.append("，性爱类型「").append(types).append("」");
+        if(!variety.isEmpty())theme.append("，偏好「").append(variety).append("」");
+        return theme.toString();
     }
     static String progressBrief(){
         StringBuilder b=new StringBuilder();

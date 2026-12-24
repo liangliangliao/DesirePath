@@ -96,4 +96,26 @@ public class ArchiveTest {
         assertTrue(found);
         assertEquals("旧过程正文",s(at(a(x,"process"),0),"narrative"));
     }
+    @Test public void historyKeepsAndRestoresRelatedWorks(){
+        JSONObject x=session();
+        put(x,"process",arr(stage("S1","第一版","旧过程正文")));
+        put(x,"relatedWorks",arr(obj("title","作品甲","url","https://example.com/a")));
+        put(x,"worksStatus",Works.SEARCHED);
+        Archive.recordProcess(x,"generate",1);
+        put(x,"mapping",arr(mapping("旧行动")));
+        Archive.recordMapping(x,"map",2);
+        put(x,"process",arr(stage("S1","第二版","新过程正文")));
+        put(x,"relatedWorks",arr());
+        put(x,"worksStatus",Works.NONE);
+        Archive.recordProcess(x,"regenerate",3);
+        JSONObject first=at(a(x,"processHistory"),0);
+        assertEquals("作品甲",s(at(a(first,"relatedWorks"),0),"title"));
+        assertEquals(Works.SEARCHED,s(first,"worksStatus"));
+        assertEquals("作品甲",s(at(a(at(a(x,"mappingHistory"),0),"relatedWorks"),0),"title"));
+        Archive.restoreProcess(x,first);
+        assertEquals("https://example.com/a",s(at(a(x,"relatedWorks"),0),"url"));
+        assertEquals(Works.SEARCHED,s(x,"worksStatus"));
+        Archive.restoreMapping(x,at(a(x,"mappingHistory"),0));
+        assertEquals("作品甲",s(at(a(x,"relatedWorks"),0),"title"));
+    }
 }
