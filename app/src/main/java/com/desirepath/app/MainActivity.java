@@ -385,6 +385,65 @@ public class MainActivity extends Activity {
     Route general(){return store.prefs.getBoolean("useAzure",false)?Route.AZURE:Route.GENERAL;}
     String modelFor(Route route){return route==Route.GENERAL?store.model():store.prefs.getString(route.slot()+"model",route.xai()?"grok-4.7":"");}
     String address(Route route){return route.xai()?Route.GROK:route==Route.AZURE?store.prefs.getString("azureendpoint",""):store.endpoint();}
+    interface Source {List<Catalog.Entry> load() throws Exception;}
+    interface Pick {void accept(Catalog.Entry entry);}
+    void browseModels(String title,Source source,Pick pick){
+        if(busy)return;
+        ProgressDialog wait=ProgressDialog.show(this,title,"正在读取模型列表…",true,false);
+        busy=true;
+        worker.submit(()->{
+            try{
+                List<Catalog.Entry> list=source.load();
+                if(list.isEmpty())throw new IOException("没有返回可用项目，请检查资源范围与读取权限");
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    busy=false;wait.dismiss();
+                    LinearLayout panel=vertical();panel.setPadding(dp(16),dp(8),dp(16),dp(4));
+                    EditText query=edit(panel,"搜索模型或部署名称","","输入关键词",false);
+                    ListView results=new ListView(this);
+                    ArrayAdapter<String> labels=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1);
+                    results.setAdapter(labels);
+                    List<Catalog.Entry> visible=new ArrayList<>();
+                    Runnable filter=()->{
+                        visible.clear();labels.clear();
+                        for(Catalog.Entry e:list)if(e.label.toLowerCase(Locale.ROOT).contains(val(query).toLowerCase(Locale.ROOT))){
+                            visible.add(e);labels.add(e.label);
+                        }
+                    };
+                    filter.run();
+                    query.addTextChangedListener(new android.text.TextWatcher(){
+                        public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                        public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
+                        public void afterTextChanged(android.text.Editable s){}
+                    });
+                    panel.addView(results,new LinearLayout.LayoutParams(-1,Math.min(dp(360),getResources().getDisplayMetrics().heightPixels/2)));
+                    AlertDialog picker=new AlertDialog.Builder(this).setTitle(title+" · "+list.size()).setView(panel).setNegativeButton("关闭",null).show();
+                    results.setOnItemClickListener((p,v,i,id)->{
+                        Catalog.Entry entry=visible.get(i);
+                        if(entry.id.isEmpty())return;
+                        picker.dismiss();perform(()->{pick.accept(entry);toast("已填入，确认后请保存配置");});
+                    });
+                });
+            }catch(Exception e){runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;wait.dismiss();err(e);});}
+        });
+    }
+    void armDialog(EditText url,EditText key,Pick pick){
+        LinearLayout panel=vertical();panel.setPadding(dp(20),dp(10),dp(20),dp(4));
+        muted(panel,"仅用于读取 Azure 公有云实际部署。留空资源 ID 将遍历此令牌可读取的订阅与资源。令牌仅本次使用，不保存。");
+        EditText rid=edit(panel,"资源 ID（可选）","","/subscriptions/…/accounts/…",false);
+        EditText auth=edit(panel,"Azure 管理访问令牌","","仅限 management.azure.com 的令牌",false);
+        auth.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        auth.setSaveEnabled(false);
+        muted(panel,"可在自己的 Azure Cloud Shell 中运行以下命令。请勿将令牌发送给他人。");
+        TextView command=txt("az account get-access-token --resource https://management.azure.com/ --query accessToken -o tsv",13,WHITE,false);
+        command.setTextIsSelectable(true);panel.addView(command);
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        new AlertDialog.Builder(this).setTitle("读取 Azure 部署").setView(scroll).setNegativeButton("取消",null)
+            .setPositiveButton("读取",(d,w)->{
+                String token=val(auth).replaceFirst("(?i)^Bearer +",""),id=val(rid);auth.setText("");
+                browseModels("Azure 实际部署",()->Catalog.deployments(id,token),pick);
+            }).show();
+    }
     void profile(Route route,String title){
         String slot=route.slot();
         LinearLayout c=card();heading(c,title);
@@ -394,6 +453,13 @@ public class MainActivity extends Activity {
         EditText model=edit(c,azure?"部署名称":"模型 ID",modelFor(route),"填写实际可用名称",false);
         EditText key=edit(c,"API Key","",store.prefs.contains(slot+"key")?"已保存，留空保留":"请填写密钥",false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if(route.xai()){
+            muted(c,"可按当前密钥读取模型。过程生成需要支持 Responses 和网页搜索的文本模型。");
+            btn(c,"读取并选择 xAI 模型",false,()->{
+                String typed=val(key);
+                browseModels("xAI · 密钥可见模型",()->Catalog.models(Catalog.XAI,typed.isEmpty()?store.getKey("xai"):typed,false,""),e->model.setText(e.id));
+            });
+        }
         CheckBox consent=check(c,route.xai()?"允许发送角色配置、所选路径、关联目标、过程全文与反馈给 xAI，并使用联网搜索":"允许发送目标、行动证据、所选历史摘要和复盘内容给此服务",store.prefs.getBoolean(slot+"aiConsent",false));
         btn(c,route.xai()?"保存 xAI 配置":"保存并用于路径推理与复盘",true,()->perform(()->{
             String endpoint=route.endpoint(url==null?"":val(url));
@@ -419,6 +485,27 @@ public class MainActivity extends Activity {
         model.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText key=edit(c,"Azure API Key","",store.prefs.contains("azurekey")?"密钥已保存，留空沿用":"请填写 Azure 密钥",false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        muted(c,"管理令牌可查看真实部署。资源密钥只查询模型目录，目录 ID 可能与部署名不同。");
+        Pick choose=e->{
+            String target=e.resource;
+            if(!target.isEmpty()){
+                String next=Catalog.origin(target);
+                if(val(url).isEmpty()||!Catalog.origin(val(url)).equalsIgnoreCase(next))key.setText("");
+                url.setText(next);protocol.setSelection(0);
+            }else if(val(url).contains("/openai/deployments/")){
+                url.setText(val(url).replaceFirst("/openai/deployments/[^/?]+","/openai/deployments/"+java.util.regex.Matcher.quoteReplacement(e.id)));
+            }
+            model.setText(e.id);
+            String family=(e.model+" "+e.id).toLowerCase(Locale.ROOT);
+            if(family.contains("claude"))protocol.setSelection(1);
+        };
+        btn(c,"查看 Azure 账户实际部署",false,()->armDialog(url,key,choose));
+        btn(c,"用 API Key 查询可用模型目录",false,()->perform(()->{
+            String origin=Catalog.origin(val(url)),typed=val(key);
+            if(typed.isEmpty()&&(address(Route.AZURE).isEmpty()||!origin.equalsIgnoreCase(Catalog.origin(address(Route.AZURE)))))
+                throw new IllegalArgumentException("请填写此资源的密钥");
+            browseModels("可用模型 · 非部署清单",()->Catalog.models(origin+"/openai/v1/models",typed.isEmpty()?store.getKey("azure"):typed,false,""),choose);
+        }));
         CheckBox consent=check(c,"允许将目标、证据和所选复盘摘要发给此 Azure 服务",store.prefs.getBoolean("azureaiConsent",false));
         TextView status=txt("",14,MUTED,false);
         btn(c,"保存并启用 Azure",true,()->azureAction(protocol,url,model,key,consent,status,false));
@@ -483,7 +570,7 @@ public class MainActivity extends Activity {
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,DISCLAIMER);muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.4");
+        muted(privacy,"DesirePath V2.6.5");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){
@@ -491,6 +578,21 @@ public class MainActivity extends Activity {
         if(!store.prefs.getBoolean(route.slot()+"aiConsent",false)){new AlertDialog.Builder(this).setTitle("需配置 AI 服务").setMessage("AI 推理、生成和映射需调用你选择的服务。请填写配置并同意数据发送。").setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
         final String endpoint=address(route),model=modelFor(route),key;try{key=store.getKey(route.slot());if(key.isEmpty()||model.isEmpty())throw new IllegalArgumentException("请在设置中配置模型和 API Key。");}catch(Exception e){err(e);return;}
         busy=true;ProgressDialog dialog=new ProgressDialog(this);dialog.setTitle(message);dialog.setMessage("正在等待 AI 返回结构化结果…");dialog.setCancelable(false);dialog.show();
-        worker.submit(()->{try{JSONObject response=Ai.request(route,endpoint,key,model,prompt);runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;dialog.dismiss();perform(()->result.accept(response));});}catch(Exception e){runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;dialog.dismiss();err(e);});}});
+        worker.submit(()->{
+            try{
+                JSONObject response=Ai.request(route,endpoint,key,model,prompt);
+                runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;dialog.dismiss();perform(()->result.accept(response));});
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    busy=false;dialog.dismiss();
+                    if(e instanceof InterruptedIOException){
+                        new AlertDialog.Builder(this).setTitle(message+" · 未完成")
+                            .setMessage(e.getMessage()+"。未采用残缺结果。服务端可能已经计费，重试只重新发送当前步骤。")
+                            .setNegativeButton("取消",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result)).show();
+                    }else err(new IOException(message+" · "+e.getMessage()));
+                });
+            }
+        });
     }
 }

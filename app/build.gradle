@@ -6,8 +6,8 @@ android {
         applicationId 'com.desirepath.app'
         minSdk 26
         targetSdk 35
-        versionCode 30
-        versionName '2.6.4'
+        versionCode 31
+        versionName '2.6.5'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -16,6 +16,8 @@ android {
     testOptions { unitTests.returnDefaultValues = false }
 }
 dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
