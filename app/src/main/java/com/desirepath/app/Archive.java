@@ -22,7 +22,9 @@ final class Archive {
         if(process.length()==0)return s(session,"processId");
         JSONArray history=processHistory(session);
         String id="P"+(history.length()+1);
-        history.put(obj("id",id,"kind","process","reason",reason,"time",time,"process",copy(process)));
+        JSONObject row=obj("id",id,"kind","process","reason",reason,"time",time,"process",copy(process));
+        if(!s(session,"processProviderUsed").isEmpty())put(row,"provider",s(session,"processProviderUsed"));
+        history.put(row);
         put(session,"processId",id);
         return id;
     }
@@ -37,6 +39,8 @@ final class Archive {
         String processId=s(session,"processId");
         JSONObject row=obj("id",id,"kind","mapping","reason",reason,"time",time,
             "mapping",copy(mapping),"process",copy(a(session,"process")));
+        if(!s(session,"mappingProviderUsed").isEmpty())put(row,"provider",s(session,"mappingProviderUsed"));
+        else if(!s(session,"processProviderUsed").isEmpty())put(row,"provider",s(session,"processProviderUsed"));
         if(!processId.isEmpty()){
             put(row,"processId",processId);
             put(session,"mappingProcessId",processId);

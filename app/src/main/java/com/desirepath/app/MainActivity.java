@@ -220,13 +220,13 @@ public class MainActivity extends Activity {
     void openSession(JSONObject x){
         String status=s(x,"status");if("completed".equals(status)){review(x);return;}if("active".equals(status)||"paused".equals(status)){execution(x);return;}
         screen(s(o(x,"path"),"title"),"主目标："+name(s(x,"primary")),this::sessions,false);
-        LinearLayout c=card();heading(c,"AI 生成与机制映射");muted(c,x.optBoolean("searchVerified")?"xAI · 已确认联网搜索":"生成使用 xAI 联网搜索，映射仅发送给 xAI");muted(c,"行动节奏 · "+Planning.loadRule(o(x,"params")));muted(c,"过程按行动机制展开，映射给出触发点；可单独复核是否只是表面对应。");paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
+        LinearLayout c=card();heading(c,"AI 生成与机制映射");muted(c,providerStatus(x));muted(c,"行动节奏 · "+Planning.loadRule(o(x,"params")));muted(c,"过程按行动机制展开，映射给出触发点；可单独复核是否只是表面对应。");paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
         JSONArray stages=a(x,"process"),rows=a(x,"mapping");
         if(x.optBoolean("mappingMismatch"))muted(c,"当前映射与恢复后的过程不一致。映射历史仍保留，请重新映射后再执行。");
         if(rows.length()==0)btn(c,"编辑并预览过程提示词",false,()->editTemplate(x));
         if(stages.length()==0){
             muted(c,"第一步：把所选路径的行动与机制交给 AI，生成围绕这些机制展开的过程。");
-            btn(c,"生成详细过程",true,()->runAi(Route.PROCESS,"生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions")));Archive.recordProcess(x,"generate");put(x,"searchVerified",true);save();openSession(x);}));
+            btn(c,"生成详细过程",true,()->runProcessAi("生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions")));markProcessProvider(x);Archive.recordProcess(x,"generate");save();openSession(x);}));
         }else{
             JSONArray beats=rows.length()>0?rows:Fusion.beatsFromStages(stages,a(o(x,"path"),"actions"));
             for(int i=0;i<beats.length();i++){
@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
                 for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));}
                 if(i<rows.length())mappingCard(sc,at(rows,i));
             }
-            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions")));Archive.recordProcess(x,"regenerate");put(x,"mapping",arr());put(x,"searchVerified",true);save();openSession(x);}));}
+            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runProcessAi("重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions")));markProcessProvider(x);Archive.recordProcess(x,"regenerate");put(x,"mapping",arr());save();openSession(x);}));}
             else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"单独复核映射",false,()->auditSaved(x,0));btn(action,"重新映射",false,()->mapNow(x,0,""));}
             btn(action,"查看过程与映射历史",false,()->viewArchive(x,()->openSession(x)));
         }
@@ -257,10 +257,11 @@ public class MainActivity extends Activity {
         throw new IllegalStateException("旅程已变动，请重新打开");
     }
     void mapNow(JSONObject x,int start,String feedback){
-        runAi(Route.MAPPING,"生成行动映射",Planning.draft(x,linkedGoals(x),start,feedback),r->{
+        runProcessAi("生成行动映射",Planning.draft(x,linkedGoals(x),start,feedback),r->{
             JSONArray rows=Planning.validate(r,x,start);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,rows));
+            markMappingProvider(next);
             if(feedback.isEmpty()){
                 put(next,"status","ready");
                 Archive.recordMapping(next,a(x,"mapping").length()==0?"map":"remap");
@@ -276,10 +277,11 @@ public class MainActivity extends Activity {
         JSONArray remaining=arr(),rows=a(x,"mapping"),changes=a(x,"adjustments");
         for(int i=start;i<rows.length();i++)remaining.put(copy(at(rows,i)));
         String feedback=changes.length()==0?"":s(at(changes,changes.length()-1),"feedback");
-        runAi(Route.MAPPING,"可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
+        runProcessAi("可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
             String issues=Planning.check(remaining,r);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,remaining));
+            markMappingProvider(next);
             Archive.recordMapping(next,"audit");
             replaceSession(x,next);
             if(!issues.isEmpty())new AlertDialog.Builder(this).setTitle("复核建议").setMessage(issues)
@@ -383,7 +385,7 @@ public class MainActivity extends Activity {
             for(int i=processes.length()-1;i>=0;i--){
                 JSONObject item=at(processes,i);LinearLayout c=card();
                 heading(c,s(item,"id")+" · "+Archive.reasonLabel(s(item,"reason")));
-                muted(c,date(item.optLong("time"))+" · "+a(item,"process").length()+" 个阶段");
+                muted(c,date(item.optLong("time"))+" · "+a(item,"process").length()+" 个阶段"+(s(item,"provider").isEmpty()?"":" · "+Providers.label(s(item,"provider"))));
                 btn(c,"查看该过程",false,()->viewProcessRecord(x,item,backTo));
                 btn(c,"恢复为当前过程",false,()->confirmRestore(x,item,true,backTo));
             }
@@ -394,7 +396,7 @@ public class MainActivity extends Activity {
                 JSONObject item=at(mappings,i);LinearLayout c=card();
                 heading(c,s(item,"id")+" · "+Archive.reasonLabel(s(item,"reason")));
                 String processId=s(item,"processId");
-                muted(c,date(item.optLong("time"))+(processId.isEmpty()?" · 所属过程未知":" · 所属过程 "+processId));
+                muted(c,date(item.optLong("time"))+(processId.isEmpty()?" · 所属过程未知":" · 所属过程 "+processId)+(s(item,"provider").isEmpty()?"":" · "+Providers.label(s(item,"provider"))));
                 btn(c,"查看该映射",false,()->viewMappingRecord(x,item,backTo));
                 btn(c,"恢复为当前映射",false,()->confirmRestore(x,item,false,backTo));
             }
@@ -510,7 +512,40 @@ public class MainActivity extends Activity {
             }).show();
         });
     }
-    Route general(){return store.prefs.getBoolean("useAzure",false)?Route.AZURE:Route.GENERAL;}
+    Route general(){return Providers.pathRoute(store.prefs.getBoolean("useAzure",false));}
+    String processProvider(){return Providers.normalize(store.prefs.getString(Providers.PROCESS_PROVIDER,Providers.XAI));}
+    boolean processUsesAzure(){return Providers.processUsesAzure(processProvider());}
+    Route processRoute(){return Providers.processRoute(processProvider());}
+    void markProcessProvider(JSONObject x){
+        boolean azure=processUsesAzure();
+        put(x,"processProviderUsed",azure?Providers.AZURE:Providers.XAI);
+        put(x,"searchVerified",!azure);
+        if(azure)x.remove("searchVerified");
+    }
+    void markMappingProvider(JSONObject x){
+        put(x,"mappingProviderUsed",processUsesAzure()?Providers.AZURE:Providers.XAI);
+    }
+    String providerStatus(JSONObject x){
+        String selected=Providers.label(processProvider());
+        String used=s(x,"processProviderUsed");
+        if(a(x,"process").length()==0)return "角色过程与映射将使用 "+selected+(processUsesAzure()?"。Azure 结果不要求联网搜索记录。":"。生成使用 xAI 联网搜索。");
+        if(Providers.AZURE.equals(used))return "本次过程由 Azure 部署模型生成";
+        if(x.optBoolean("searchVerified")||Providers.XAI.equals(used)||used.isEmpty())return "xAI · 已确认联网搜索";
+        return "本次过程由 "+selected+" 生成";
+    }
+    boolean azureConfigured(){
+        try{return Providers.azureReady(address(Route.AZURE),modelFor(Route.AZURE),!store.getKey("azure").isEmpty());}
+        catch(Exception e){return false;}
+    }
+    void runProcessAi(String message,String prompt,Result result){
+        if(processUsesAzure()){
+            if(!azureConfigured()){new AlertDialog.Builder(this).setTitle("需配置 Azure").setMessage(Providers.missingAzureMessage()).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
+            if(!store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false)){new AlertDialog.Builder(this).setTitle("需单独授权").setMessage(Providers.missingConsentMessage(true)).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
+            runAi(Route.AZURE,message,prompt,result,true);
+            return;
+        }
+        runAi(Route.PROCESS,message,prompt,result,true);
+    }
     String modelFor(Route route){return route==Route.GENERAL?store.model():store.prefs.getString(route.slot()+"model",route.xai()?"grok-4.7":"");}
     String address(Route route){return route.xai()?Route.GROK:route==Route.AZURE?store.prefs.getString("azureendpoint",""):store.endpoint();}
     interface Source {List<Catalog.Entry> load() throws Exception;}
@@ -633,7 +668,7 @@ public class MainActivity extends Activity {
         String slot=route.slot();
         LinearLayout c=card();heading(c,title);
         boolean azure=route==Route.AZURE;
-        if(route.xai())muted(c,"生成使用联网搜索。映射和反馈只使用 xAI。");
+        if(route.xai())muted(c,"选择 xAI 时，生成使用联网搜索。映射和反馈也可改用 Azure 部署模型。");
         EditText url=route.xai()?null:edit(c,azure?"Azure 资源地址":"Chat Completions 完整地址",address(route),azure?"https://资源名.openai.azure.com":"https://…/v1/chat/completions",false);
         EditText model=edit(c,azure?"部署名称":"模型 ID",modelFor(route),"可先保存密钥再选择",false);
         EditText key=edit(c,"API Key","",store.prefs.contains(slot+"key")?"已保存，留空保留":"请填写密钥",false);
@@ -778,22 +813,44 @@ public class MainActivity extends Activity {
         }catch(IllegalArgumentException|IOException e){status.setText(e.getMessage());toast(e.getMessage());}
         catch(Exception e){status.setText("设备无法读写加密密钥，请重新填写密钥后保存");}
     }
+    void processProviderCard(){
+        LinearLayout c=card();heading(c,"角色过程与映射服务");
+        muted(c,"此选择只影响过程生成、重新生成、映射、反馈修订和复核，不影响路径与复盘所用服务。");
+        Spinner provider=select(c,"使用",new String[]{"xAI","Azure 部署模型"},processUsesAzure()?"Azure 部署模型":"xAI");
+        CheckBox consent=check(c,"允许将角色配置、所选路径、关联目标、过程全文与反馈发给 Azure 部署模型",store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false));
+        muted(c,"Azure 使用已保存的部署、地址和密钥。旧的 Azure 授权只覆盖目标、证据和复盘摘要，不能代替这项授权。");
+        btn(c,"保存角色过程与映射服务",true,()->perform(()->{
+            boolean azure="Azure 部署模型".equals(val(provider));
+            if(azure&&!azureConfigured())throw new IllegalArgumentException(Providers.missingAzureMessage());
+            if(!store.prefs.edit().putString(Providers.PROCESS_PROVIDER,azure?Providers.AZURE:Providers.XAI)
+                    .putBoolean(Providers.AZURE_PROCESS_CONSENT,consent.isChecked()).commit())
+                throw new IllegalStateException("保存配置失败");
+            toast(azure?"角色过程与映射将使用 Azure":"角色过程与映射将使用 xAI");
+            settings();
+        }));
+    }
     void settings(){
-        currentTab="settings";screen("设置","角色过程与映射仅使用 xAI",null,true);
-        settingsStatus=txt("路径与复盘当前使用 "+(general()==Route.AZURE?"Azure":"兼容接口"),15,GOLD,true);
+        currentTab="settings";screen("设置","角色过程与映射可选择 xAI 或 Azure",null,true);
+        settingsStatus=txt("路径与复盘当前使用 "+(general()==Route.AZURE?"Azure":"兼容接口")+" · 角色过程与映射当前使用 "+Providers.label(processProvider()),15,GOLD,true);
         add(body,settingsStatus,10);
         btn(body,"自定义角色扮演过程提示词",false,()->editTemplate(null));
+        processProviderCard();
         azureProfile();
         profile(Route.PROCESS,"xAI · 角色过程与映射");
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.12");
+        muted(privacy,"DesirePath V2.6.13");
     }
     interface Result {void accept(JSONObject result);}
-    void runAi(Route route,String message,String prompt,Result result){
+    void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}
+    void runAi(Route route,String message,String prompt,Result result,boolean processMapping){
         if(busy)return;
-        if(!store.prefs.getBoolean(route.slot()+"aiConsent",false)){new AlertDialog.Builder(this).setTitle("需配置 AI 服务").setMessage("AI 推理、生成和映射需调用你选择的服务。请填写配置并同意数据发送。").setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
+        if(processMapping){
+            if(!Providers.processConsent(route==Route.AZURE,store.prefs.getBoolean("xaiaiConsent",false),store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false))){
+                new AlertDialog.Builder(this).setTitle("需配置 AI 服务").setMessage(Providers.missingConsentMessage(route==Route.AZURE)).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;
+            }
+        }else if(!store.prefs.getBoolean(route.slot()+"aiConsent",false)){new AlertDialog.Builder(this).setTitle("需配置 AI 服务").setMessage("AI 推理、生成和映射需调用你选择的服务。请填写配置并同意数据发送。").setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
         final String endpoint=address(route),model=modelFor(route),key;try{key=store.getKey(route.slot());if(key.isEmpty()||model.isEmpty())throw new IllegalArgumentException("请在设置中配置模型和 API Key。");}catch(Exception e){err(e);return;}
         busy=true;
         Transport.Progress progress=new Transport.Progress();
@@ -830,7 +887,7 @@ public class MainActivity extends Activity {
                         if(!(e instanceof InterruptedIOException)&&!String.valueOf(reason).contains(" 秒"))reason+="\n"+progress.summary();
                         new AlertDialog.Builder(this).setTitle(message+" · 请求失败")
                             .setMessage(model+"\n"+reason+"\n服务端可能已经计费。重试只重新发送当前步骤。")
-                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result)).show();
+                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,processMapping)).show();
                     }else err(new IOException(message+" · "+e.getMessage()));
                 });
             }
