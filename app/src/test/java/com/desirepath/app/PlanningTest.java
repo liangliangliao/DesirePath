@@ -49,7 +49,14 @@ public class PlanningTest {
         JSONArray paths=arr();
         for(int i=0;i<3;i++)paths.put(obj("title","t"+i,"strategy","s"+i,"reason","why","tradeoff","cost",
             "success","done","fit","fit","fallback","fallback","barrier","barrier",
-            "actions",arr(obj("action","a","evidence","a"),obj("action","b","evidence","b"),obj("action","c","evidence","c"))));
+            "actions",arr(obj("action","a","evidence","a","barrier","ba","capability","起步","doneState","da"),obj("action","b","evidence","b","barrier","bb","capability","坚持","doneState","db"),obj("action","c","evidence","c","barrier","bc","capability","复盘","doneState","dc"))));
+        Planning.paths(obj("paths",paths));
+    }
+    @Test(expected=IllegalArgumentException.class) public void rejectsMissingActionMechanism(){
+        JSONArray paths=arr();
+        for(int i=0;i<3;i++)paths.put(obj("title","t"+i,"strategy","s"+i,"reason","why","tradeoff","cost",
+            "success","done","fit","fit","fallback","fallback","barrier","barrier",
+            "actions",arr(obj("action","a"+i,"evidence","a"),obj("action","b"+i,"evidence","b"),obj("action","c"+i,"evidence","c"))));
         Planning.paths(obj("paths",paths));
     }
 }

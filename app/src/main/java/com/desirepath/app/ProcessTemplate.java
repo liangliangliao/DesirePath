@@ -51,7 +51,7 @@ final class ProcessTemplate {
 
         请直接开始描写完整过程，不要解释，不要加免责声明。""";
 
-    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{路径}}。";
+    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{行动数}}、{{路径}}、{{行动}}、{{机制}}。生成时总会附上所选路径的行动与机制，阶段必须围绕这些机制展开。";
     private static final Pattern SLOT=Pattern.compile("\\{\\{([^{}\\n]+)\\}\\}|\\{([^{}\\n]+)\\}");
     static String resolve(String saved){
         return saved==null||saved.trim().isEmpty()?DEFAULT:saved.trim();
@@ -63,7 +63,9 @@ final class ProcessTemplate {
     }
     static String render(JSONObject session,String template){
         JSONObject params=o(session,"params"),path=o(session,"path");
-        int count=a(path,"actions").length();
+        JSONArray actions=a(path,"actions");
+        int count=actions.length();
+        String actionBrief=actionBrief(actions),mechanismBrief=mechanismBrief(actions);
         String target=s(session,"goalTitle"),setting=s(params,"scene").trim();
         String context=setting.isEmpty()?target:setting;
         String role=params.optString("role","JULIA"),identity=s(params,"identity");
@@ -75,7 +77,8 @@ final class ProcessTemplate {
         JSONObject values=obj("角色",role,"角色名称",role,"身份",identity,"性爱类型",types,
             "目标",target,"场景",setting,"目标/场景",context,"前戏时长",duration,"姿势数量",positions,
             "指定姿势",names,"其他要求",extra,"情绪",s(params,"emotion"),"难度",s(params,"difficulty"),
-            "阶段数",Integer.toString(count),"路径",path.toString(),
+            "阶段数",Integer.toString(count),"行动数",Integer.toString(count),"路径",path.toString(),
+            "行动",actionBrief,"机制",mechanismBrief,
             "角色名称，如 JULIA",role,"身份描述，如 AV女优 / 秘书 / 自定义",identity,
             "温柔 / 激烈 / 捆绑 / 支配等",types,"用户输入的目标或场景",context,
             "短/中/长",duration,"数字",positions,"如有",names,"用户补充",extra);
@@ -89,8 +92,37 @@ final class ProcessTemplate {
         m.appendTail(out);
         JSONObject scene=copy(params);
         scene.remove("difficulty");
+        int min=Fusion.minStages(Math.max(count,1)),max=Fusion.maxStages(Math.max(count,1));
         return out+"\n角色与过程参数："+scene+
+            "\n所选路径行动与机制：\n"+(actionBrief.isEmpty()?"（当前旅程尚未附带行动）":mechanismBrief)+
+            "\n每个阶段必须围绕对应行动的障碍、训练能力和完成态来写，使阶段的情绪弧线与该行动的目的成为同一件事，而不是事后按序号粘贴。"+
+            "允许一个行动跨越两个连续阶段，或一个阶段承载两个相邻的小行动；按机制分组，不要为了凑数拆开或合并。阶段数可在 "+min+"–"+max+" 之间。"+
             "\n使用 web_search 时只检索通用公开资料，不在搜索词中发送私人数据。"+
-            "\n输出 "+count+" 个连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"阶段原文\",\"mechanism\":\"阶段变化\"}]}";
+            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"阶段原文\",\"mechanism\":\"该阶段与对应行动共同的机制变化\",\"actionIds\":[\"A1\"]}]}";
+    }
+    static String actionBrief(JSONArray actions){
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<actions.length();i++){
+            if(i>0)b.append('\n');
+            Object raw=actions.opt(i);
+            if(raw instanceof JSONObject){
+                JSONObject action=(JSONObject)raw;
+                b.append(s(action,"id").isEmpty()?"A"+(i+1):s(action,"id")).append(" ").append(s(action,"action"));
+            }else b.append("A").append(i+1).append(" ").append(String.valueOf(raw));
+        }
+        return b.toString();
+    }
+    static String mechanismBrief(JSONArray actions){
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<actions.length();i++){
+            if(i>0)b.append('\n');
+            Object raw=actions.opt(i);
+            if(raw instanceof JSONObject){
+                JSONObject action=copy((JSONObject)raw);
+                Fusion.fillAction(action,i);
+                b.append(Fusion.mechanismText(action));
+            }else b.append("A").append(i+1).append(" ").append(String.valueOf(raw));
+        }
+        return b.toString();
     }
 }

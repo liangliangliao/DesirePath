@@ -10,7 +10,8 @@ public class ProcessTemplateTest {
         assertFalse(prompt.contains(ProcessTemplate.DEFAULT));
         assertTrue(prompt.contains("web_search"));
         assertTrue(prompt.contains("mechanism"));
-        assertFalse(prompt.contains("second"));
+        assertTrue(prompt.contains("second"));
+        assertTrue(prompt.contains("actionIds"));
     }
     @Test public void blankDefaults(){
         assertEquals(ProcessTemplate.DEFAULT,ProcessTemplate.resolve("  "));

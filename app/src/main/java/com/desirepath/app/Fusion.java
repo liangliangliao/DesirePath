@@ -1,0 +1,360 @@
+package com.desirepath.app;
+
+import org.json.*;
+import java.util.*;
+import static com.desirepath.app.Jsons.*;
+
+final class Fusion {
+    static final int SCHEMA=2;
+    static final String[] MECHANISM_FIELDS={"barrier","capability","doneState"};
+
+    static void migrate(JSONObject root){
+        if(root==null)return;
+        JSONArray goals=a(root,"goals");
+        for(int i=0;i<goals.length();i++)migrateGoal(at(goals,i));
+        JSONArray sessions=a(root,"sessions");
+        for(int i=0;i<sessions.length();i++)migrateSession(at(sessions,i));
+        put(root,"schema",SCHEMA);
+    }
+    static void migrateGoal(JSONObject goal){
+        JSONArray paths=a(goal,"paths");
+        for(int i=0;i<paths.length();i++)fillPath(at(paths,i));
+    }
+    static void migrateSession(JSONObject session){
+        fillPath(o(session,"path"));
+        JSONArray actions=a(o(session,"path"),"actions");
+        JSONArray stages=a(session,"process");
+        if(stages.length()>0){
+            boolean missing=false;
+            for(int i=0;i<stages.length();i++)if(ids(at(stages,i),"actionIds","actionId").length()==0)missing=true;
+            if(missing&&stages.length()==actions.length()){
+                for(int i=0;i<stages.length();i++)put(at(stages,i),"actionIds",arr(s(at(actions,i),"id")));
+            }
+        }
+        JSONArray mapping=a(session,"mapping");
+        for(int i=0;i<mapping.length();i++)fillMappingRow(at(mapping,i),session,i);
+        if(mapping.length()>0)put(session,"cursor",Math.min(session.optInt("cursor"),mapping.length()));
+        JSONArray logs=a(session,"logs");
+        for(int i=0;i<logs.length();i++){
+            JSONObject log=at(logs,i);
+            JSONArray logActions=ids(log,"actionIds","actionId");
+            JSONArray logStages=ids(log,"stageIds","stageId");
+            if(logActions.length()>0)put(log,"actionIds",logActions);
+            if(logStages.length()>0)put(log,"stageIds",logStages);
+        }
+    }
+    static void fillPath(JSONObject path){
+        JSONArray actions=a(path,"actions");
+        for(int i=0;i<actions.length();i++)fillAction(at(actions,i),i);
+    }
+    static void fillAction(JSONObject action,int index){
+        if(s(action,"id").isEmpty())put(action,"id","A"+(index+1));
+        String text=s(action,"action"),evidence=s(action,"evidence");
+        if(s(action,"barrier").trim().isEmpty())
+            put(action,"barrier",text.isEmpty()?"尚未单独标明障碍":"完成「"+text+"」前需要克服的现实阻力");
+        if(s(action,"capability").trim().isEmpty())
+            put(action,"capability","执行「"+(text.isEmpty()?"该行动":text)+"」所需的起步、坚持或核对能力");
+        if(s(action,"doneState").trim().isEmpty())
+            put(action,"doneState",evidence.isEmpty()?"该行动已经留下可核对的完成结果":evidence);
+    }
+    static void requireMechanisms(JSONObject action){
+        req(action,"action");req(action,"evidence");
+        for(String field:MECHANISM_FIELDS)req(action,field);
+    }
+    static void fillMappingRow(JSONObject row,JSONObject session,int index){
+        JSONArray stages=a(session,"process"),actions=a(o(session,"path"),"actions");
+        JSONArray stageIds=ids(row,"stageIds","stageId");
+        JSONArray actionIds=ids(row,"actionIds","actionId");
+        if(stageIds.length()==0&&index<stages.length())stageIds=arr(s(at(stages,index),"id"));
+        if(actionIds.length()==0&&index<actions.length())actionIds=arr(s(at(actions,index),"id"));
+        if(stageIds.length()>0){put(row,"stageIds",stageIds);put(row,"stageId",stageIds.optString(0));}
+        if(actionIds.length()>0){put(row,"actionIds",actionIds);put(row,"actionId",actionIds.optString(0));}
+        if(s(row,"id").isEmpty())put(row,"id","G"+(index+1));
+        String instruction=s(row,"instruction"),reason=s(row,"reason"),evidence=s(row,"evidence");
+        if(s(row,"trigger").trim().isEmpty())
+            put(row,"trigger",instruction.isEmpty()?"本阶段叙述推进到需要落地行动的时刻":"当阶段进行到："+instruction);
+        if(s(row,"turn").trim().isEmpty())
+            put(row,"turn",reason.isEmpty()?"场景出现需要把过程转为现实动作的转折":reason);
+        if(s(row,"record").trim().isEmpty())
+            put(row,"record",evidence.isEmpty()?"完成后立刻写下做了什么、结果如何":"按此标准记录："+evidence);
+    }
+    static JSONArray ids(JSONObject o,String arrayKey,String singleKey){
+        JSONArray raw=o.optJSONArray(arrayKey);
+        JSONArray out=arr();
+        if(raw!=null){
+            for(int i=0;i<raw.length();i++){
+                String v=raw.optString(i,"").trim();
+                if(!v.isEmpty()&&!contains(out,v))out.put(v);
+            }
+        }
+        if(out.length()==0){
+            String single=s(o,singleKey).trim();
+            if(!single.isEmpty())out.put(single);
+        }
+        return out;
+    }
+    static JSONObject actionById(JSONArray actions,String id){
+        JSONObject found=find(actions,id);
+        if(found==null)throw new IllegalArgumentException("未知行动："+id);
+        return found;
+    }
+    static JSONObject stageById(JSONArray stages,String id){
+        JSONObject found=find(stages,id);
+        if(found==null)throw new IllegalArgumentException("未知阶段："+id);
+        return found;
+    }
+    static int indexOf(JSONArray items,String id){
+        for(int i=0;i<items.length();i++)if(id.equals(s(at(items,i),"id")))return i;
+        return -1;
+    }
+    static String joinIds(JSONArray ids){
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<ids.length();i++){if(i>0)b.append("、");b.append(ids.optString(i));}
+        return b.toString();
+    }
+    static String mechanismText(JSONObject action){
+        return s(action,"id")+" "+s(action,"action")+"｜障碍："+s(action,"barrier")
+            +"｜能力："+s(action,"capability")+"｜完成态："+s(action,"doneState")
+            +"｜证据："+s(action,"evidence");
+    }
+    static String actionsBrief(JSONArray actions){
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<actions.length();i++){
+            if(i>0)b.append('\n');
+            b.append(mechanismText(at(actions,i)));
+        }
+        return b.toString();
+    }
+    static int minStages(int actions){return Math.max(1,(actions+1)/2);}
+    static int maxStages(int actions){return Math.min(24,Math.max(actions,actions*2));}
+
+    static JSONArray validateStages(JSONObject result,JSONArray actions){
+        JSONArray stages=a(result,"stages");
+        int n=actions.length();
+        bounded(stages,minStages(n),maxStages(n),"过程阶段");
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
+            req(stage,"title");req(stage,"narrative");req(stage,"mechanism");
+            put(stage,"id","S"+(i+1));
+            JSONArray actionIds=ids(stage,"actionIds","actionId");
+            if(actionIds.length()==0)throw new IllegalArgumentException("阶段 "+(i+1)+" 必须标明对应行动");
+            if(actionIds.length()>2)throw new IllegalArgumentException("一个阶段最多承载两个行动");
+            for(int j=0;j<actionIds.length();j++)actionById(actions,actionIds.optString(j));
+            put(stage,"actionIds",actionIds);
+            put(stage,"actionId",actionIds.optString(0));
+        }
+        checkStageCoverage(stages,actions);
+        return stages;
+    }
+    static void checkStageCoverage(JSONArray stages,JSONArray actions){
+        int actionCursor=0,span=0;String spanning="";
+        Set<String> seen=new HashSet<>();
+        for(int i=0;i<stages.length();i++){
+            JSONArray ids=ids(at(stages,i),"actionIds","actionId");
+            if(ids.length()==2){
+                if(span>0)throw new IllegalArgumentException("跨阶段行动不能再与其他行动合并");
+                if(actionCursor+1>=actions.length())throw new IllegalArgumentException("阶段行动超出路径范围");
+                String first=s(at(actions,actionCursor),"id"),second=s(at(actions,actionCursor+1),"id");
+                if(!first.equals(ids.optString(0))||!second.equals(ids.optString(1)))
+                    throw new IllegalArgumentException("阶段行动必须按路径顺序组合");
+                seen.add(first);seen.add(second);actionCursor+=2;
+            }else{
+                String id=ids.optString(0);
+                if(span==1&&id.equals(spanning)){span=0;spanning="";continue;}
+                if(span==1)throw new IllegalArgumentException("跨阶段行动必须连续占用两个阶段");
+                if(actionCursor>=actions.length()||!id.equals(s(at(actions,actionCursor),"id")))
+                    throw new IllegalArgumentException("阶段必须围绕尚未完成的下一项行动机制展开");
+                seen.add(id);spanning=id;span=1;actionCursor++;
+                if(i+1<stages.length()){
+                    JSONArray next=ids(at(stages,i+1),"actionIds","actionId");
+                    if(next.length()==1&&id.equals(next.optString(0)))continue;
+                }
+                span=0;spanning="";
+            }
+        }
+        if(span==1)throw new IllegalArgumentException("跨阶段行动缺少第二个阶段");
+        if(actionCursor!=actions.length()||seen.size()!=actions.length())
+            throw new IllegalArgumentException("过程阶段必须覆盖全部现实行动");
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
+            JSONArray ids=ids(stage,"actionIds","actionId");
+            String mechanism=Planning.normalize(s(stage,"mechanism")+" "+s(stage,"title"));
+            boolean tied=false;
+            for(int j=0;j<ids.length();j++){
+                JSONObject action=actionById(actions,ids.optString(j));
+                if(overlap(mechanism,action)>0)tied=true;
+            }
+            if(!tied)throw new IllegalArgumentException("阶段 "+s(stage,"id")+" 未围绕对应行动的机制展开");
+        }
+    }
+    static JSONArray beatsFromStages(JSONArray stages,JSONArray actions){
+        JSONArray beats=arr();
+        int i=0,g=1;
+        while(i<stages.length()){
+            JSONObject stage=at(stages,i);
+            JSONArray actionIds=ids(stage,"actionIds","actionId");
+            JSONArray stageIds=arr(s(stage,"id"));
+            if(actionIds.length()==1&&i+1<stages.length()){
+                JSONArray next=ids(at(stages,i+1),"actionIds","actionId");
+                if(next.length()==1&&actionIds.optString(0).equals(next.optString(0))){
+                    stageIds.put(s(at(stages,i+1),"id"));
+                    i++;
+                }
+            }
+            beats.put(obj("id","G"+g,"stageIds",stageIds,"actionIds",copy(actionIds),
+                "stageId",stageIds.optString(0),"actionId",actionIds.optString(0)));
+            g++;i++;
+        }
+        if(beats.length()==0&&actions.length()>0)throw new IllegalArgumentException("过程阶段为空，无法映射");
+        return beats;
+    }
+    static JSONArray remainingBeats(JSONObject session,int start){
+        JSONArray all=beatsFromStages(a(session,"process"),a(o(session,"path"),"actions"));
+        JSONArray mapping=a(session,"mapping");
+        if(mapping.length()==0){
+            JSONArray rest=arr();
+            for(int i=start;i<all.length();i++)rest.put(at(all,i));
+            return rest;
+        }
+        JSONArray rest=arr();
+        for(int i=start;i<mapping.length();i++){
+            JSONObject row=at(mapping,i);
+            rest.put(obj("id",s(row,"id").isEmpty()?"G"+(i+1):s(row,"id"),
+                "stageIds",ids(row,"stageIds","stageId"),"actionIds",ids(row,"actionIds","actionId"),
+                "stageId",s(row,"stageId"),"actionId",s(row,"actionId")));
+        }
+        if(start==0&&mapping.length()!=all.length())return all;
+        return rest;
+    }
+    static JSONArray validateMapping(JSONObject response,JSONObject session,int start){
+        JSONArray rows=a(response,"mapping");
+        JSONArray beats=remainingBeats(session,start);
+        JSONArray stages=a(session,"process"),actions=a(o(session,"path"),"actions");
+        bounded(rows,beats.length(),beats.length(),"映射");
+        Set<String> usedStages=new HashSet<>(),usedActions=new HashSet<>();
+        for(int i=0;i<start;i++){
+            JSONObject prev=at(a(session,"mapping"),i);
+            JSONArray ps=ids(prev,"stageIds","stageId"),pa=ids(prev,"actionIds","actionId");
+            for(int j=0;j<ps.length();j++)usedStages.add(ps.optString(j));
+            for(int j=0;j<pa.length();j++)usedActions.add(pa.optString(j));
+        }
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=at(rows,i),beat=at(beats,i);
+            JSONArray stageIds=ids(row,"stageIds","stageId");
+            JSONArray actionIds=ids(row,"actionIds","actionId");
+            if(stageIds.length()==0)stageIds=ids(beat,"stageIds","stageId");
+            if(actionIds.length()==0)actionIds=ids(beat,"actionIds","actionId");
+            if(!same(stageIds,ids(beat,"stageIds","stageId")))
+                throw new IllegalArgumentException("映射阶段必须按机制分组，不可按位置硬配");
+            if(!same(actionIds,ids(beat,"actionIds","actionId")))
+                throw new IllegalArgumentException("映射行动必须对应当前机制分组");
+            if(!validShape(stageIds.length(),actionIds.length()))
+                throw new IllegalArgumentException("映射只允许一阶段一行动、一行动跨两阶段，或一阶段两行动");
+            for(int j=0;j<stageIds.length();j++){
+                String sid=stageIds.optString(j);stageById(stages,sid);
+                if(!usedStages.add(sid))throw new IllegalArgumentException("映射阶段重复");
+            }
+            for(int j=0;j<actionIds.length();j++){
+                String aid=actionIds.optString(j);actionById(actions,aid);
+                if(!usedActions.add(aid))throw new IllegalArgumentException("同一行动不能分配给无关分组");
+            }
+            req(row,"reason");req(row,"instruction");req(row,"evidence");
+            req(row,"trigger");req(row,"turn");req(row,"record");
+            JSONArray secondary=a(row,"secondary");
+            Set<String> usedGoals=new HashSet<>();
+            for(int j=0;j<secondary.length();j++){
+                JSONObject item=at(secondary,j);String gid=req(item,"goalId");
+                if(gid.equals(s(session,"primary"))||!contains(a(session,"links"),gid)||!usedGoals.add(gid))
+                    throw new IllegalArgumentException("次要目标关联无效");
+                req(item,"action");req(item,"reason");req(item,"evidence");
+            }
+            put(row,"secondary",secondary);
+            put(row,"stageIds",stageIds);put(row,"actionIds",actionIds);
+            put(row,"stageId",stageIds.optString(0));put(row,"actionId",actionIds.optString(0));
+            if(s(row,"id").isEmpty())put(row,"id",s(beat,"id").isEmpty()?"G"+(start+i+1):s(beat,"id"));
+        }
+        if(start+rows.length()==beatsFromStages(stages,actions).length()||start==0){
+            if(usedStages.size()!=stages.length()||usedActions.size()!=actions.length())
+                throw new IllegalArgumentException("映射必须覆盖全部阶段与行动");
+        }
+        return rows;
+    }
+    static boolean validShape(int stages,int actions){
+        return (stages==1&&actions==1)||(stages==2&&actions==1)||(stages==1&&actions==2);
+    }
+    static boolean same(JSONArray a,JSONArray b){
+        if(a.length()!=b.length())return false;
+        for(int i=0;i<a.length();i++)if(!a.optString(i).equals(b.optString(i)))return false;
+        return true;
+    }
+    static String linkText(JSONObject row){
+        return s(row,"reason")+" "+s(row,"instruction")+" "+s(row,"trigger")+" "+s(row,"turn")+" "+s(row,"record")+" "+s(row,"evidence");
+    }
+    static int overlap(String text,JSONObject action){
+        String hay=Planning.normalize(text);
+        if(hay.isEmpty())return 0;
+        int score=0;
+        for(String field:new String[]{"action","evidence","barrier","capability","doneState"}){
+            String needle=Planning.normalize(s(action,field));
+            if(needle.length()>=2&&hay.contains(needle))score+=3;
+            score+=grams(hay,needle);
+        }
+        String id=Planning.normalize(s(action,"id"));
+        if(!id.isEmpty()&&hay.contains(id))score+=2;
+        return score;
+    }
+    static int grams(String hay,String needle){
+        if(needle.length()<2)return 0;
+        int score=0;
+        for(int i=0;i<needle.length()-1;i++){
+            String gram=needle.substring(i,i+2);
+            if(hay.contains(gram))score++;
+        }
+        return score;
+    }
+    static void semanticCheck(JSONObject session,JSONArray rows){
+        JSONArray actions=a(o(session,"path"),"actions");
+        JSONArray stages=a(session,"process");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=at(rows,i);
+            String text=linkText(row);
+            JSONArray paired=ids(row,"actionIds","actionId");
+            int pairedScore=0;
+            for(int j=0;j<paired.length();j++)pairedScore+=overlap(text,actionById(actions,paired.optString(j)));
+            if(pairedScore<=0)throw new IllegalArgumentException("映射 "+s(row,"id")+" 未体现对应行动的机制，联系过于空泛");
+            JSONArray stageIds=ids(row,"stageIds","stageId");
+            String stageText="";
+            for(int j=0;j<stageIds.length();j++){
+                JSONObject stage=stageById(stages,stageIds.optString(j));
+                stageText+=" "+s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"narrative");
+            }
+            int stageScore=0;
+            for(int j=0;j<paired.length();j++)stageScore+=overlap(stageText,actionById(actions,paired.optString(j)));
+            if(stageScore<=0)throw new IllegalArgumentException("阶段与行动 "+joinIds(paired)+" 的机制没有对上");
+            for(int k=0;k<actions.length();k++){
+                JSONObject other=at(actions,k);
+                if(contains(paired,s(other,"id")))continue;
+                int otherScore=overlap(text,other);
+                if(otherScore>=pairedScore)
+                    throw new IllegalArgumentException("映射 "+s(row,"id")+" 若改配到 "+s(other,"id")+" 仍然成立，联系流于表面");
+            }
+        }
+    }
+    static int plannedSteps(JSONObject session){
+        JSONArray mapping=a(session,"mapping");
+        if(mapping.length()>0)return mapping.length();
+        JSONArray stages=a(session,"process");
+        if(stages.length()>0)return stages.length();
+        return Math.max(1,a(o(session,"path"),"actions").length());
+    }
+    static JSONArray stagesOf(JSONObject session,JSONObject row){
+        JSONArray out=arr(),stages=a(session,"process"),ids=ids(row,"stageIds","stageId");
+        for(int i=0;i<ids.length();i++)out.put(stageById(stages,ids.optString(i)));
+        return out;
+    }
+    static JSONArray actionsOf(JSONObject session,JSONObject row){
+        JSONArray out=arr(),actions=a(o(session,"path"),"actions"),ids=ids(row,"actionIds","actionId");
+        for(int i=0;i<ids.length();i++)out.put(actionById(actions,ids.optString(i)));
+        return out;
+    }
+}
