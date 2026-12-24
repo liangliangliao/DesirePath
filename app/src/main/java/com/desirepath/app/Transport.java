@@ -8,29 +8,67 @@ import okhttp3.*;
 import static com.desirepath.app.Jsons.*;
 
 final class Transport {
-    // No pooled idle connections between expensive sequential generation / review calls.
     static final OkHttpClient CLIENT=new OkHttpClient.Builder()
         .connectionPool(new ConnectionPool(0,1,TimeUnit.SECONDS))
         .connectTimeout(25,TimeUnit.SECONDS).readTimeout(240,TimeUnit.SECONDS)
         .writeTimeout(60,TimeUnit.SECONDS).callTimeout(10,TimeUnit.MINUTES)
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
     static final int LIMIT=8*1024*1024;
-    static JSONObject execute(Request request,boolean stream,boolean azure) throws Exception{
-        long start=System.nanoTime();
-        String phase="等待响应头";
+    static final class Progress {
+        final long start=System.nanoTime();
+        volatile String phase="等待响应头";
+        volatile int chars;
+        volatile Call call;
+        volatile boolean cancelled;
+        void cancel(){
+            cancelled=true;
+            Call current=call;
+            if(current!=null)current.cancel();
+        }
+        String summary(){
+            return phase+" · "+TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()-start)+" 秒"+
+                (chars>0?" · 已接收 "+chars+" 字符":"");
+        }
+    }
+    static JSONObject execute(Request request,boolean stream,boolean azure)throws Exception{
+        return execute(request,stream,azure,new Progress());
+    }
+    static JSONObject execute(Request request,boolean stream,boolean azure,Progress progress)throws Exception{
         String trace="";
-        try(Response response=CLIENT.newCall(request).execute()){
-            String id=response.header("x-request-id","");
-            if(id.matches("[a-zA-Z0-9._-]{1,100}"))trace=" · 请求 ID "+id;
-            if(!response.isSuccessful())throw new IOException("HTTP "+response.code()+" · "+
-                (azure?AzureConfig.error(response.code()):"请检查服务权限、模型和额度")+trace);
+        Call call=CLIENT.newCall(request);
+        progress.call=call;
+        if(progress.cancelled)call.cancel();
+        try(Response response=call.execute()){
+            String id=response.header("x-request-id",response.header("x-ms-request-id",""));
+            if(id!=null&&id.matches("[a-zA-Z0-9._-]{1,100}"))trace=" · 请求 ID "+id;
+            if(!response.isSuccessful()){
+                int code=response.code();
+                String reason=azure?AzureConfig.error(code):"请检查服务权限、模型和额度";
+                if(request.url().encodedPath().startsWith("/api/projects/")){
+                    if(code==401)reason="项目令牌已过期或无效，请更新 ai.azure.com 的 Entra 令牌";
+                    if(code==403)reason="请检查当前身份的项目部署读取权限和网络限制";
+                    if(code==404)reason="请核对项目终结点和项目名称";
+                }else if(stream){
+                    if(code==429)reason="已限流或额度不足，请稍后再试";
+                    if(code>=500)reason="xAI 服务暂不可用，请稍后再试";
+                    if(code==400)reason="请检查模型是否支持当前工具和请求参数";
+                }
+                throw new IOException("HTTP "+code+" · "+reason+trace);
+            }
             ResponseBody body=response.body();
             if(body==null)throw new EOFException();
-            phase="读取响应";
-            if(stream&&response.header("Content-Type","").toLowerCase(Locale.ROOT).contains("text/event-stream"))
-                return events(new BufferedReader(body.charStream()));
+            progress.phase="读取响应";
+            BufferedReader reader=new BufferedReader(body.charStream());
+            if(stream){
+                // Some gateways omit text/event-stream or override it with text/plain.
+                reader.mark(1);
+                int first=reader.read();reader.reset();
+                if(first=='d'||first=='e'||first==':'||first=='i'||first=='r'||
+                        (first!='{'&&response.header("Content-Type","").toLowerCase(Locale.ROOT).contains("text/event-stream")))
+                    return events(reader,progress);
+            }
             StringBuilder buf=new StringBuilder();
-            Reader reader=body.charStream();char[] part=new char[8192];int n;
+            char[] part=new char[8192];int n;
             while((n=reader.read(part))!=-1){
                 if(buf.length()+n>LIMIT)throw new IOException("响应超过读取上限");
                 buf.append(part,0,n);
@@ -42,56 +80,106 @@ final class Transport {
             String error=String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
             if(e instanceof EOFException||e instanceof InterruptedIOException||e instanceof java.net.SocketException||
                 error.contains("end of stream")||error.contains("stream was reset")||error.contains("closed")){
-                throw new InterruptedIOException(phase+"时连接中断或超时 · "+TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()-start)+" 秒"+trace);
+                String reason=e instanceof InterruptedIOException?"请求超时":"连接中断";
+                if(e instanceof EOFException&&stream)reason="未收到完整结束事件";
+                throw new InterruptedIOException(reason+" · "+progress.summary()+trace);
             }
             throw e;
-        }
+        }finally{progress.call=null;}
     }
-    static JSONObject events(BufferedReader in)throws Exception{
+    static JSONObject events(BufferedReader in)throws Exception{return events(in,new Progress());}
+    static JSONObject events(BufferedReader in,Progress progress)throws Exception{
         StringBuilder pending=new StringBuilder(),delta=new StringBuilder();
-        JSONArray items=arr();int size=0;
+        JSONArray items=arr();
+        String eventName="",doneText="";
+        int size=0;
         for(;;){
-            String line=in.readLine();
-            if(line==null&&pending.length()==0)throw new EOFException();
+            String line;
+            try{line=in.readLine();}
+            catch(IOException e){
+                if(progress.cancelled||pending.length()>0||!eventName.isEmpty())throw e;
+                return recover(items,doneText,e);
+            }
+            if(line==null&&!eventName.isEmpty()&&pending.length()==0)throw new EOFException();
+            if(line==null&&pending.length()==0)return recover(items,doneText,new EOFException());
             if(line!=null&&!line.isEmpty()){
                 size+=line.length();
                 if(size>LIMIT)throw new IOException("事件流超过读取上限");
+                if(line.startsWith("event:"))eventName=line.substring(6).trim();
                 if(line.startsWith("data:"))pending.append(line.substring(5).trim()).append('\n');
                 continue;
             }
-            if(pending.length()==0)continue;
+            String name=eventName;eventName="";
             String json=pending.toString().trim();pending.setLength(0);
-            if("[DONE]".equals(json))throw new EOFException();
+            if(json.isEmpty())continue;
+            if("[DONE]".equals(json))return recover(items,doneText.isEmpty()?delta.toString():doneText,new EOFException());
             JSONObject event;
-            try{event=new JSONObject(json);}catch(JSONException e){throw new EOFException();}
-            switch(s(event,"type")){
-                case "response.output_text.delta":delta.append(s(event,"delta"));break;
-                case "response.output_item.done":items.put(o(event,"item"));break;
+            try{event=new JSONObject(json);}catch(JSONException e){
+                if(line==null||!json.endsWith("}"))throw new EOFException();
+                throw new IOException("xAI 流事件格式异常 · "+progress.summary());
+            }
+            String type=event.optString("type",name);
+            switch(type){
+                case "response.created":case "response.in_progress":progress.phase="已连接，等待模型";break;
+                case "response.web_search_call.searching":case "response.web_search_call.in_progress":
+                    progress.phase="正在联网搜索";break;
+                case "response.output_item.added":
+                    if("web_search_call".equals(s(o(event,"item"),"type")))progress.phase="正在联网搜索";
+                    break;
+                case "response.output_text.delta":
+                    delta.append(s(event,"delta"));progress.chars=delta.length();progress.phase="接收正文";break;
+                case "response.output_text.done":
+                    doneText=s(event,"text");progress.phase="核对响应";break;
+                case "response.output_item.done":
+                    JSONObject item=o(event,"item");
+                    items.put(item);
+                    if("web_search_call".equals(s(item,"type"))&&"completed".equals(s(item,"status")))progress.phase="搜索完成，等待正文";
+                    break;
                 case "response.web_search_call.completed":
+                    progress.phase="搜索完成，等待正文";
                     items.put(obj("type","web_search_call","status","completed"));break;
-                case "error":case "response.failed":case "response.incomplete":
+                case "error":case "response.failed":case "response.incomplete":case "response.cancelled":
                     JSONObject response=o(event,"response");
                     String reason=s(o(response,"incomplete_details"),"reason");
                     if(reason.isEmpty())reason=s(o(response,"error"),"code");
                     if(reason.isEmpty())reason=s(o(event,"error"),"code");
                     if(reason.isEmpty())reason=s(event,"code");
-                    if(!reason.matches("[a-zA-Z0-9_.-]{1,80}"))reason=s(event,"type");
-                    throw new IOException("xAI 未完整返回 · "+reason);
+                    if(!reason.matches("[a-zA-Z0-9_.-]{1,80}"))reason=type;
+                    throw new IOException("xAI 返回错误 · "+reason+" · "+progress.summary());
                 case "response.completed":
                     JSONObject result=o(event,"response");
-                    if(!"completed".equals(s(result,"status")))throw new EOFException();
-                    JSONArray output=a(result,"output");
-                    boolean message=false;
-                    for(int i=0;i<output.length();i++)message|="message".equals(s(at(output,i),"type"));
-                    for(int i=0;i<items.length();i++){
-                        JSONObject item=at(items,i);
-                        if("web_search_call".equals(s(item,"type"))||(!message&&"message".equals(s(item,"type"))))output.put(item);
-                    }
-                    for(int i=0;i<output.length();i++)message|="message".equals(s(at(output,i),"type"));
-                    if(!message&&delta.length()>0)output.put(obj("type","message","content",arr(obj("type","output_text","text",delta.toString()))));
-                    put(result,"output",output);
-                    return result;
+                    String status=s(result,"status");
+                    if((!status.isEmpty()&&!"completed".equals(status))||!result.isNull("error"))
+                        throw new IOException("xAI 结束状态异常 · "+progress.summary());
+                    put(result,"status","completed");
+                    return assemble(result,items,doneText.isEmpty()?delta.toString():doneText);
             }
         }
+    }
+    // A closed connection after a final item can lose only the outer envelope.
+    // Never promote deltas alone, errors, refusals, or an unfinished item to success.
+    static JSONObject recover(JSONArray items,String doneText,IOException failure)throws IOException{
+        for(int i=0;i<items.length();i++){
+            JSONObject item=at(items,i);
+            if("message".equals(s(item,"type"))&&!"completed".equals(s(item,"status")))throw failure;
+        }
+        JSONObject result=assemble(obj("status","completed"),items,doneText);
+        String content=Route.MAPPING.parse(result);
+        if(!content.startsWith("{")||!content.endsWith("}"))throw failure;
+        try{new JSONObject(content);}catch(JSONException invalid){throw failure;}
+        return result;
+    }
+    static JSONObject assemble(JSONObject result,JSONArray items,String text){
+        JSONArray output=a(result,"output");
+        boolean message=false;
+        for(int i=0;i<output.length();i++)message|="message".equals(s(at(output,i),"type"));
+        for(int i=0;i<items.length();i++){
+            JSONObject item=at(items,i);
+            if("web_search_call".equals(s(item,"type"))||(!message&&"message".equals(s(item,"type"))))output.put(item);
+        }
+        for(int i=0;i<output.length();i++)message|="message".equals(s(at(output,i),"type"));
+        if(!message&&!text.isEmpty())output.put(obj("type","message","content",arr(obj("type","output_text","text",text))));
+        put(result,"output",output);
+        return result;
     }
 }

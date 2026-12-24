@@ -26,6 +26,20 @@ enum AzureWire {
         if(u.getQuery()!=null)throw new IllegalArgumentException("带版本参数的完整地址请选择自动识别");
         return "https://"+u.getRawAuthority()+new String[]{"","/anthropic/v1/messages","/models/chat/completions","/openai/v1/chat/completions","/openai/v1/responses"}[index];
     }
+    static AzureConfig forDeployment(String saved,int protocol,Catalog.Entry entry){
+        String url=Catalog.inference(entry.resource,saved);
+        if(entry.model.toLowerCase(java.util.Locale.ROOT).contains("claude")){
+            url=Catalog.origin(entry.resource);
+            protocol=1;
+        }else if(protocol==1||url.contains("/anthropic/")){
+            url=Catalog.origin(url);
+            protocol=0;
+        }else if(AzureConfig.legacy(url)){
+            if(!entry.id.matches("[A-Za-z0-9._-]+"))throw new IllegalArgumentException("部署名称不适用于此旧版接口");
+            url=url.replaceFirst("/openai/deployments/[^/?]+","/openai/deployments/"+entry.id);
+        }
+        return new AzureConfig(select(url,protocol),entry.id);
+    }
     String header(){return this==CLAUDE?"x-api-key":this==INFERENCE||this==CLASSIC?"api-key":"Authorization";}
     JSONObject body(String model,String prompt,boolean probe){
         String input=probe?"Reply briefly with OK.":Ai.SYSTEM+"\n"+prompt;

@@ -56,14 +56,13 @@ public class UpgradeTest {
     }
     @Test public void distinctAzureDeployments(){
         JSONArray values=arr();
-        for(String v:new String[]{"2025","2026"})values.put(obj("name","app-"+v,"properties",obj("model",obj("name","example","version",v))));
+        for(String v:new String[]{"2025","2026"})values.put(obj("name","app-"+v,"type","ModelDeployment","modelName","example","modelVersion",v));
         List<Catalog.Entry> rows=Catalog.parse(obj("value",values),true,"");
         assertEquals(2,rows.size());
         assertEquals("app-2026",rows.get(1).id);
         assertTrue(rows.get(0).label.contains("版本 2025"));
     }
     @Test public void directoryDoesNotCopyQuerySecrets(){
-        assertEquals("https://example.org/v1/models",Catalog.directory("https://example.org/v1/chat/completions?secret=xyz",false));
-        assertEquals("https://example.org/openai/v1/models",Catalog.directory("https://example.org/anthropic/v1/messages",true));
+        assertEquals("https://example.org/v1/models",Catalog.directory("https://example.org/v1/chat/completions?secret=xyz"));
     }
 }

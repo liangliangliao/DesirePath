@@ -40,7 +40,7 @@ public class NetworkTest {
         Transport.events(new BufferedReader(new StringReader("data: [DONE]\n\n")));
     }
     @Test public void modelNames(){
-        JSONObject deployment=obj("name","my-prod","properties",obj("model",obj("name","claude","version","1")));
+        JSONObject deployment=obj("name","my-prod","type","ModelDeployment","modelName","claude","modelVersion","1");
         Catalog.Entry e=Catalog.parse(obj("value",arr(deployment)),true,"").get(0);
         assertEquals("my-prod",e.id);assertTrue(e.label.contains("claude"));
         assertEquals("grok-example",Catalog.parse(obj("data",arr(obj("id","grok-example"))),false,"").get(0).id);
@@ -49,6 +49,6 @@ public class NetworkTest {
         Catalog.deploymentUrl("https://example.org/abc");
     }
     @Test public void deploymentRoute(){
-        assertTrue(Catalog.deploymentUrl("/subscriptions/123/resourceGroups/rg/providers/Microsoft.CognitiveServices/accounts/name").startsWith("https://management.azure.com/"));
+        assertEquals("https://demo.services.ai.azure.com/api/projects/team/deployments?api-version=v1&deploymentType=ModelDeployment",Catalog.deploymentUrl("https://demo.services.ai.azure.com/api/projects/team/"));
     }
 }

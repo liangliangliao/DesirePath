@@ -25,6 +25,8 @@ enum Route {
         if(this==PROCESS){
             put(body,"tools",arr(obj("type","web_search")));
             put(body,"tool_choice","required");
+            put(body,"max_turns",3);
+            if(model.matches("grok-4[.][3567]"))put(body,"reasoning",obj("effort","low"));
         }
         return body;
     }
@@ -42,6 +44,7 @@ enum Route {
             JSONObject item=at(output,i);
             if("web_search_call".equals(s(item,"type"))&&"completed".equals(s(item,"status")))searched=true;
             if(!"message".equals(s(item,"type")))continue;
+            if(!item.isNull("status")&&!"completed".equals(s(item,"status")))throw new java.io.IOException("xAI 正文未完整生成");
             JSONArray parts=a(item,"content");
             for(int j=0;j<parts.length();j++){
                 JSONObject part=at(parts,j);

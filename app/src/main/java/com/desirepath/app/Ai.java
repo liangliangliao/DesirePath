@@ -34,10 +34,10 @@ final class Ai {
         JSONObject safe=obj("goal",s(session,"goalTitle"),"path",o(session,"path"),"logs",a(session,"logs"),"adjustmentCount",a(session,"adjustments").length(),"reflection",reflection,"difficulty",s(o(session,"params"),"difficulty"));
         return "基于用户真实执行证据进行复盘：完成与未完成之处、有效路径、瓶颈和下一次具体建议；不声称未经验证的因果。数据："+safe+"\n返回 JSON: {\"summary\":\"复盘\",\"effective\":\"有效因素\",\"bottleneck\":\"待改进因素\",\"next\":\"下一次可执行建议\"}";
     }
-    static JSONObject request(Route route,String endpoint,String key,String model,String prompt) throws Exception{
-        return send(route,endpoint,key,model,prompt,false);
-    }
     static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe) throws Exception{
+        return send(route,endpoint,key,model,prompt,probe,new Transport.Progress());
+    }
+    static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe,Transport.Progress progress) throws Exception{
         URL url=new URL(route.endpoint(endpoint));
         if(!"https".equalsIgnoreCase(url.getProtocol())||url.getHost().isEmpty()||url.getUserInfo()!=null)throw new IllegalArgumentException("仅支持有效的 HTTPS API 地址");
         if(model.trim().isEmpty()||key.trim().isEmpty())throw new IllegalArgumentException("请先在设置填写模型和 API Key");
@@ -51,7 +51,7 @@ final class Ai {
             builder.header("Accept","text/event-stream");
         }
         Request request=builder.post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
-        JSONObject response=Transport.execute(request,route.xai(),wire!=null);
+        JSONObject response=Transport.execute(request,route.xai(),wire!=null,progress);
             String content=wire==null?route.parse(response):wire.read(response);
             if(probe&&wire!=null){
                 if(content.isEmpty())throw new IOException("服务有响应，但未返回文本，请检查模型与所选接口");
