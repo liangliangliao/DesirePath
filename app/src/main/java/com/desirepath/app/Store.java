@@ -36,16 +36,16 @@ final class Store {
         }
         return ks.getKey(alias,null);
     }
-    void setKey(String secret) throws Exception{
-        if(secret.isEmpty()){prefs.edit().remove("key").remove("iv").apply();return;}
+    void setKey(String slot,String secret) throws Exception{
+        if(secret.isEmpty()){prefs.edit().remove(slot+"key").remove(slot+"iv").apply();return;}
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
         byte[] v=c.doFinal(secret.getBytes(StandardCharsets.UTF_8));
-        prefs.edit().putString("key",Base64.encodeToString(v,Base64.NO_WRAP)).putString("iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).apply();
+        prefs.edit().putString(slot+"key",Base64.encodeToString(v,Base64.NO_WRAP)).putString(slot+"iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).apply();
     }
-    String getKey() throws Exception{
-        String v=prefs.getString("key","");if(v.isEmpty())return "";
+    String getKey(String slot) throws Exception{
+        String v=prefs.getString(slot+"key","");if(v.isEmpty())return "";
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(prefs.getString("iv",""),Base64.NO_WRAP)));
+        c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(prefs.getString(slot+"iv",""),Base64.NO_WRAP)));
         return new String(c.doFinal(Base64.decode(v,Base64.NO_WRAP)),StandardCharsets.UTF_8);
     }
     String endpoint(){return prefs.getString("endpoint","https://api.openai.com/v1/chat/completions");}
