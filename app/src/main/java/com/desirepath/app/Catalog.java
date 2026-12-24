@@ -69,12 +69,12 @@ final class Catalog {
             String id=req(row,"id"),name=id,version=s(row,"version");
             String label=id+"\n"+(page.has("models")?"语言模型":"模型")+detail("",s(row,"owned_by"))+detail("版本 ",version);
             list.add(new Entry(id,label,resource,name));
-                JSONArray aliases=a(row,"aliases");
-                for(int k=0;k<aliases.length();k++){
-                    String alias=aliases.optString(k,"").trim();
-                    if(!alias.isEmpty()&&!alias.equals(id))
-                        list.add(new Entry(alias,alias+"\n别名 → "+id+detail("版本 ",version),resource,name));
-                }
+            JSONArray aliases=a(row,"aliases");
+            for(int k=0;k<aliases.length();k++){
+                String alias=aliases.optString(k,"").trim();
+                if(!alias.isEmpty()&&!alias.equals(id))
+                    list.add(new Entry(alias,alias+"\n别名 → "+id+detail("版本 ",version),resource,name));
+            }
         }
         return list;
     }

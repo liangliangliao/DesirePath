@@ -79,7 +79,7 @@ public class ProjectStreamTest {
     }
     @Test public void gatewayContentTypeAndNamedEvent()throws Exception{
         try(MockWebServer server=new MockWebServer()){
-            String data="event: response.web_search_call.completed\ndata: {}\n\n"+
+            String data="\r\n\n"+"event: response.web_search_call.completed\ndata: {}\n\n"+
                 event(obj("type","response.output_text.delta","delta",json))+"event: response.completed\ndata: {}\n\n";
             server.enqueue(new MockResponse().setHeader("Content-Type","text/plain").setChunkedBody(data,2));
             Transport.Progress p=new Transport.Progress();

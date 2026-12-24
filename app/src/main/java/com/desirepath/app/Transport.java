@@ -61,8 +61,13 @@ final class Transport {
             BufferedReader reader=new BufferedReader(body.charStream());
             if(stream){
                 // Some gateways omit text/event-stream or override it with text/plain.
-                reader.mark(1);
-                int first=reader.read();reader.reset();
+                int first;
+                do{
+                    reader.mark(1);
+                    first=reader.read();
+                }while(first=='\n'||first=='\r'||first==' '||first=='\t');
+                if(first==-1)throw new EOFException();
+                reader.reset();
                 if(first=='d'||first=='e'||first==':'||first=='i'||first=='r'||
                         (first!='{'&&response.header("Content-Type","").toLowerCase(Locale.ROOT).contains("text/event-stream")))
                     return events(reader,progress);
@@ -81,8 +86,10 @@ final class Transport {
             if(e instanceof EOFException||e instanceof InterruptedIOException||e instanceof java.net.SocketException||
                 error.contains("end of stream")||error.contains("stream was reset")||error.contains("closed")){
                 String reason=e instanceof InterruptedIOException?"请求超时":"连接中断";
-                if(e instanceof EOFException&&stream)reason="未收到完整结束事件";
-                throw new InterruptedIOException(reason+" · "+progress.summary()+trace);
+                boolean waiting="等待响应头".equals(progress.phase);
+                if(e instanceof EOFException&&stream&&!waiting)reason="未收到完整结束事件";
+                String phase=waiting||"读取响应".equals(progress.phase)?"":"读取响应 · ";
+                throw new InterruptedIOException(reason+" · "+phase+progress.summary()+trace);
             }
             throw e;
         }finally{progress.call=null;}
