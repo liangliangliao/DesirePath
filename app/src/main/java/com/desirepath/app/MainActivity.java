@@ -1,0 +1,301 @@
+package com.desirepath.app;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.view.*;
+import android.widget.*;
+import android.text.InputType;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.*;
+import static com.desirepath.app.Jsons.*;
+
+public class MainActivity extends Activity {
+    static final int BG=Color.rgb(22,24,39),PANEL=Color.rgb(34,38,56),PANEL2=Color.rgb(45,49,69),GOLD=Color.rgb(222,181,125),WHITE=Color.rgb(245,244,246),MUTED=Color.rgb(177,181,199),GREEN=Color.rgb(120,211,170);
+    static final String DISCLAIMER="所有角色扮演皆为虚构，仅限自愿、具有同意能力的成年人。任何角色设定均不代表现实同意；双方可随时停止。现实行动才是目标进度依据。本应用不是医疗或心理治疗服务。";
+    final ExecutorService worker=Executors.newSingleThreadExecutor();
+    Store store;JSONObject data;LinearLayout root,body;String currentTab="goals";Runnable back;boolean busy;String exportSnapshot="";
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+        store=new Store(this);
+        try{data=store.load();}catch(Exception e){new AlertDialog.Builder(this).setTitle("无法读取本地记录").setMessage("为避免覆盖原记录，应用将退出。").setPositiveButton("退出",(d,w)->finish()).setCancelable(false).show();return;}
+        home();
+        if(!store.prefs.getBoolean("adultConsent",false))consent();
+    }
+    @Override protected void onDestroy(){super.onDestroy();worker.shutdownNow();}
+    @Override public void onBackPressed(){if(busy)return;if(back!=null)back.run();else super.onBackPressed();}
+    void consent(){new AlertDialog.Builder(this).setTitle("使用须知与成年确认").setMessage(DISCLAIMER+"\n\n我已成年，明白虚构角色扮演和真实行动的区别。").setPositiveButton("确认并进入",(d,w)->store.prefs.edit().putBoolean("adultConsent",true).apply()).setNegativeButton("退出",(d,w)->finish()).setCancelable(false).show();}
+    public int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
+    GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    TextView txt(String text,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(text);t.setTextColor(color);t.setTextSize(size);t.setLineSpacing(dp(2),1.06f);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    void gap(LinearLayout l,int height){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(height)));}
+    void add(LinearLayout l,View v,int margin){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(margin);l.addView(v,p);}
+    void label(LinearLayout l,String s){add(l,txt(s,13,MUTED,true),5);}
+    void paragraph(LinearLayout l,String s){if(!s.isEmpty())add(l,txt(s,15,WHITE,false),10);}
+    void muted(LinearLayout l,String s){add(l,txt(s,13,MUTED,false),10);}
+    void heading(LinearLayout l,String s){add(l,txt(s,21,WHITE,true),10);}
+    LinearLayout card(){LinearLayout l=vertical();l.setPadding(dp(16),dp(16),dp(16),dp(14));l.setBackground(shape(PANEL,18));add(body,l,12);return l;}
+    Button button(String text,boolean accent,Runnable action){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setTextColor(accent?BG:WHITE);b.setBackground(shape(accent?GOLD:PANEL2,13));b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setMinHeight(dp(48));b.setOnClickListener(v->action.run());return b;}
+    void btn(LinearLayout l,String s,boolean accent,Runnable r){add(l,button(s,accent,r),9);}
+    EditText edit(LinearLayout l,String label,String value,String hint,boolean multiline){
+        label(l,label);EditText e=new EditText(this);e.setText(value);e.setHint(hint);e.setHintTextColor(MUTED);e.setTextColor(WHITE);e.setTextSize(15);e.setBackground(shape(PANEL2,12));e.setPadding(dp(12),dp(12),dp(12),dp(12));
+        e.setInputType(InputType.TYPE_CLASS_TEXT|(multiline?InputType.TYPE_TEXT_FLAG_MULTI_LINE:InputType.TYPE_TEXT_FLAG_CAP_SENTENCES));e.setSingleLine(!multiline);if(multiline)e.setMinLines(3);add(l,e,12);return e;
+    }
+    String val(EditText e){return e.getText().toString().trim();}
+    Spinner select(LinearLayout l,String label,String[] opts,String selected){
+        label(l,label);Spinner spin=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,opts){
+            @Override public View getView(int p,View v,android.view.ViewGroup g){TextView t=(TextView)super.getView(p,v,g);t.setTextColor(WHITE);t.setPadding(dp(12),dp(12),dp(12),dp(12));return t;}
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);spin.setAdapter(adapter);int index=Arrays.asList(opts).indexOf(selected);spin.setSelection(Math.max(0,index));spin.setBackground(shape(PANEL2,12));add(l,spin,12);return spin;
+    }
+    String val(Spinner s){return String.valueOf(s.getSelectedItem());}
+    CheckBox check(LinearLayout l,String text,boolean checked){CheckBox c=new CheckBox(this);c.setText(text);c.setTextColor(WHITE);c.setChecked(checked);c.setTextSize(15);add(l,c,4);return c;}
+    void progress(LinearLayout l,int pct){ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);p.setMax(100);p.setProgress(pct);p.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL2));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(8));lp.bottomMargin=dp(8);l.addView(p,lp);}
+    void screen(String title,String subtitle,Runnable previous,boolean nav){
+        back=previous;root=vertical();root.setBackgroundColor(BG);
+        root.setOnApplyWindowInsetsListener((v,i)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);}else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
+        setContentView(root);
+        LinearLayout header=vertical();header.setPadding(dp(20),dp(15),dp(20),dp(9));root.addView(header);
+        if(previous!=null){TextView t=txt("‹  返回",15,GOLD,true);t.setPadding(0,dp(4),0,dp(8));t.setOnClickListener(v->previous.run());header.addView(t);}
+        TextView titleView=txt(title,28,WHITE,true);header.addView(titleView);if(!subtitle.isEmpty()){gap(header,3);header.addView(txt(subtitle,13,MUTED,false));}
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));body=vertical();body.setPadding(dp(18),dp(10),dp(18),dp(20));scroll.addView(body);
+        if(nav){
+            LinearLayout bar=new LinearLayout(this);bar.setPadding(dp(7),dp(6),dp(7),dp(8));bar.setBackgroundColor(PANEL);
+            String[] tabs={"goals","sessions","history","settings"};String[] names={"目标","旅程","复盘","设置"};
+            for(int i=0;i<tabs.length;i++){final String tab=tabs[i];TextView v=txt(names[i],15,tab.equals(currentTab)?GOLD:MUTED,true);v.setGravity(Gravity.CENTER);v.setPadding(0,dp(14),0,dp(14));v.setOnClickListener(w->{currentTab=tab;tab();});bar.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
+            root.addView(bar);
+        }
+        root.requestApplyInsets();
+    }
+    void tab(){switch(currentTab){case "sessions":sessions();break;case "history":history();break;case "settings":settings();break;default:home();}}
+    void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    void err(Exception e){String message=e.getMessage();new AlertDialog.Builder(this).setTitle("无法完成").setMessage(message==null?"操作失败，请重试。":message).setPositiveButton("确定",null).show();}
+    void save(){try{store.save(data);}catch(Exception e){throw new IllegalStateException("本地保存失败。请检查存储空间后重试。",e);}}
+    void perform(Runnable r){try{r.run();}catch(Exception e){err(e);}}
+    JSONObject goalBy(String id){return find(a(data,"goals"),id);}
+    String name(String id){JSONObject g=goalBy(id);return g==null?"已不存在":s(g,"title");}
+    String date(long time){return time==0?"":new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date(time));}
+    void home(){
+        currentTab="goals";screen("DesirePath","目标 · 路径 · 现实行动",null,true);
+        JSONArray goals=a(data,"goals");int achieved=0,total=0;
+        for(int i=0;i<goals.length();i++){JSONObject g=at(goals,i);if(g.optBoolean("achieved"))achieved++;total+=a(g,"evidence").length();}
+        LinearLayout overview=card();label(overview,"我的目标");TextView big=txt(goals.length()+" 个目标    "+achieved+" 个达成",24,GOLD,true);add(overview,big,6);muted(overview,"累计 "+total+" 条现实行动证据");btn(overview,"＋ 新建目标",true,()->goalEditor(null,null));
+        JSONArray sessions=a(data,"sessions");
+        for(int i=0;i<goals.length();i++){
+            JSONObject g=at(goals,i);LinearLayout c=card();heading(c,s(g,"title"));muted(c,Domain.goalState(g)+"  ·  "+a(g,"evidence").length()+" / "+g.optInt("target",5)+" 条行动证据");
+            progress(c,Domain.progress(g));paragraph(c,"进度 "+Domain.progress(g)+"%"+(g.optBoolean("achieved")?" · 已确认达成":" · 须实际确认目标达成"));
+            if(!s(g,"recentPath").isEmpty())muted(c,"最近路径："+s(g,"recentPath"));
+            btn(c,"查看目标与推理",true,()->goalDetail(g));
+            for(int j=sessions.length()-1;j>=0;j--){JSONObject session=at(sessions,j);if(s(g,"id").equals(s(session,"primary"))&&!"completed".equals(s(session,"status"))){btn(c,"继续最近旅程",false,()->openSession(session));break;}}
+        }
+    }
+    void goalEditor(JSONObject g,JSONObject copied){
+        screen(g!=null?"编辑目标":copied!=null?"复制历史目标参数":"新建目标","每个目标有独立的行动证据与进度",g==null?this::home:()->goalDetail(g),false);
+        LinearLayout c=card();EditText title=edit(c,"目标",g!=null?s(g,"title"):copied!=null?s(copied,"title")+"（新目标）":"","例如：读完一本书",false);
+        EditText desc=edit(c,"问题、约束与达成标准",g!=null?s(g,"details"):copied!=null?s(copied,"details"):"","希望解决什么？已有资源、障碍是什么？",true);
+        EditText target=edit(c,"计划行动证据数量",String.valueOf(g!=null?g.optInt("target",5):copied!=null?copied.optInt("target",5):5),"1–999",false);target.setInputType(InputType.TYPE_CLASS_NUMBER);
+        muted(c,"此数量是你选择的进度基准，不等同于目标必然达成。最终需要手动确认。");
+        btn(c,"保存目标",true,()->perform(()->{String t=val(title);if(t.isEmpty())throw new IllegalArgumentException("目标不能为空");int n=Integer.parseInt(val(target));if(n<1||n>999)throw new IllegalArgumentException("证据基准应在 1–999 之间");
+            JSONObject item=g;if(item==null){item=Domain.goal(t,val(desc),n,copied==null?Domain.defaultParams():o(copied,"params"));a(data,"goals").put(item);}else{put(item,"title",t);put(item,"details",val(desc));put(item,"target",n);}
+            save();goalDetail(item);
+        }));
+    }
+    void goalDetail(JSONObject g){
+        screen(s(g,"title"),"目标管理",this::home,false);
+        LinearLayout c=card();paragraph(c,s(g,"details"));progress(c,Domain.progress(g));muted(c,Domain.goalState(g)+" · "+a(g,"evidence").length()+" 条证据");
+        btn(c,"编辑目标",false,()->goalEditor(g,null));btn(c,"复制参数创建新目标",false,()->goalEditor(null,g));
+        btn(c,g.optBoolean("achieved")?"重新打开目标":"确认目标已真正达成",false,()->new AlertDialog.Builder(this).setTitle(g.optBoolean("achieved")?"重新打开？":"你已实际达成目标？").setMessage("这个选择由你根据现实结果确认，而不是根据角色扮演进度判断。").setPositiveButton("确认",(d,w)->perform(()->{put(g,"achieved",!g.optBoolean("achieved"));Domain.achievements(data);save();goalDetail(g);})).setNegativeButton("取消",null).show());
+        LinearLayout ai=card();heading(ai,"AI 多路径推理");Spinner emo=select(ai,"当前情绪（可选）",new String[]{"未选择","疲惫","兴奋","焦虑","平静","抵触","低落","专注"},s(o(g,"params"),"emotion"));
+        btn(ai,a(g,"paths").length()==0?"生成 3–5 条可选路径":"重新推理路径",true,()->{
+            String emotion=val(emo);runAi("分析目标与可行路径",Ai.pathPrompt(g,emotion),result->{JSONArray paths=Domain.validatePaths(result);put(g,"paths",paths);put(o(g,"params"),"emotion",emotion);save();goalDetail(g);});
+        });
+        JSONArray paths=a(g,"paths");
+        for(int i=0;i<paths.length();i++){JSONObject p=at(paths,i);LinearLayout pc=card();heading(pc,s(p,"title"));paragraph(pc,s(p,"reason"));muted(pc,"取舍："+s(p,"tradeoff"));muted(pc,"成功标准："+s(p,"success"));JSONArray acts=a(p,"actions");for(int j=0;j<acts.length();j++){JSONObject action=at(acts,j);paragraph(pc,(j+1)+". "+s(action,"action"));muted(pc,"证据："+s(action,"evidence"));}btn(pc,"选择此路径",true,()->configure(g,p));}
+        JSONArray evidence=a(g,"evidence");if(evidence.length()>0){LinearLayout ec=card();heading(ec,"现实证据");for(int i=evidence.length()-1;i>=0;i--){JSONObject e=at(evidence,i);paragraph(ec,s(e,"action"));muted(ec,s(e,"note")+" · "+date(e.optLong("time")));}}
+    }
+    final class Multi {
+        final LinkedHashMap<String,CheckBox> choices=new LinkedHashMap<>(); final EditText other;
+        Multi(LinearLayout l,String title,String[] options,JSONArray picked){
+            label(l,title);Set<String> known=new HashSet<>(Arrays.asList(options));StringBuilder custom=new StringBuilder();
+            for(String op:options)choices.put(op,check(l,op,contains(picked,op)));
+            for(int i=0;i<picked.length();i++){String v=picked.optString(i);if(!known.contains(v)){if(custom.length()>0)custom.append("、");custom.append(v);}}
+            other=edit(l,"自定义（顿号或逗号分隔）",custom.toString(),"可留空",false);
+        }
+        JSONArray values(){LinkedHashSet<String> result=new LinkedHashSet<>();choices.forEach((k,v)->{if(v.isChecked())result.add(k);});for(String x:val(other).split("[、,，]"))if(!x.trim().isEmpty())result.add(x.trim());JSONArray a=arr();for(String x:result)a.put(x);return a;}
+    }
+    void configure(JSONObject g,JSONObject path){
+        screen("旅程配置",s(path,"title"),()->goalDetail(g),false);
+        JSONObject p=o(g,"params");LinearLayout c=card();heading(c,"角色与过程参数");muted(c,DISCLAIMER);
+        EditText role=edit(c,"角色名称",s(p,"role"),"JULIA",false);EditText identity=edit(c,"角色身份（职业 / 关系 / 幻想 / 自定义）",s(p,"identity"),"虚构成年角色",false);
+        Multi types=new Multi(c,"性爱类型（多选）",new String[]{"温柔","激烈","捆绑","支配"},a(p,"types"));
+        Spinner foreplay=select(c,"前戏时长",new String[]{"短","中","长"},s(p,"foreplay"));
+        String[] numbers={"1","2","3","4","5","6","7","8","9","10"};
+        Spinner positions=select(c,"姿势数量",numbers,String.valueOf(p.optInt("positions",3)));
+        EditText names=edit(c,"自定义姿势名称",s(p,"positionNames"),"可留空，名称以顿号或逗号分隔",true);
+        Multi variety=new Multi(c,"花样玩法（多选）",new String[]{"边缘控制","同时刺激","乳交","多次高潮"},a(p,"variety"));
+        Spinner initiative=select(c,"双方主动性",new String[]{"用户主导","均衡","女方更主动"},s(p,"initiative"));
+        Spinner resistance=select(c,"阻力强度",new String[]{"低","中","高"},s(p,"resistance"));
+        Spinner difficulty=select(c,"挑战难度",new String[]{"普通","挑战","极限"},s(p,"difficulty"));
+        Spinner emotion=select(c,"当前情绪 / 状态",new String[]{"未选择","疲惫","兴奋","焦虑","平静","抵触","低落","专注"},s(p,"emotion"));
+        LinearLayout linked=card();heading(linked,"关联其他目标");muted(linked,"主目标："+s(g,"title")+"。只有实际共享行动才推进次要目标。");
+        LinkedHashMap<String,CheckBox> secondary=new LinkedHashMap<>();
+        JSONArray goals=a(data,"goals");for(int i=0;i<goals.length();i++){JSONObject x=at(goals,i);if(!s(x,"id").equals(s(g,"id"))&&!x.optBoolean("achieved"))secondary.put(s(x,"id"),check(linked,s(x,"title"),false));}
+        if(secondary.isEmpty())muted(linked,"还没有可关联的其他目标，可先创建目标。");
+        CheckBox consent=check(linked,"确认双方为虚构、自愿成年人，尊重边界并可随时停止",false);
+        btn(linked,"保存配置并进入 AI 生成",true,()->perform(()->{
+            if(!consent.isChecked())throw new IllegalArgumentException("请先确认成年与同意声明");
+            if(val(role).isEmpty()||val(identity).isEmpty())throw new IllegalArgumentException("请填写角色及身份");
+            JSONArray selectedTypes=types.values();if(selectedTypes.length()==0)throw new IllegalArgumentException("请选择至少一种类型");
+            int count=Integer.parseInt(val(positions));String custom=val(names);
+            if(!custom.isEmpty()&&custom.split("[、,，\n]+").length>count)throw new IllegalArgumentException("自定义名称数量不能超过所选姿势数量");
+            JSONObject config=obj("role",val(role),"identity",val(identity),"types",selectedTypes,"foreplay",val(foreplay),"positions",count,"positionNames",custom,"variety",variety.values(),"initiative",val(initiative),"resistance",val(resistance),"difficulty",val(difficulty),"emotion",val(emotion));
+            JSONArray ids=arr();secondary.forEach((id,cb)->{if(cb.isChecked())ids.put(id);});
+            JSONObject sess=Domain.session(g,path,config,ids);put(g,"params",copy(config));put(g,"recentPath",s(path,"title"));a(data,"sessions").put(sess);save();openSession(sess);
+        }));
+    }
+    void sessions(){
+        currentTab="sessions";screen("旅程","继续、暂停或切换多个目标的旅程",null,true);
+        JSONArray all=a(data,"sessions");if(all.length()==0){LinearLayout c=card();heading(c,"还没有旅程");muted(c,"选择一个目标，让 AI 推理后选择路径。");btn(c,"前往目标",true,this::home);}
+        for(int i=all.length()-1;i>=0;i--){JSONObject x=at(all,i);LinearLayout c=card();heading(c,s(x,"goalTitle"));paragraph(c,s(o(x,"path"),"title"));muted(c,state(x)+" · "+x.optInt("cursor")+"/"+a(o(x,"path"),"actions").length()+" 阶段 · "+date(x.optLong("created")));progress(c,sessionProgress(x));btn(c,"completed".equals(s(x,"status"))?"查看已完成旅程":"打开旅程",true,()->openSession(x));}
+    }
+    int sessionProgress(JSONObject x){return x.optInt("cursor")*100/Math.max(1,a(o(x,"path"),"actions").length());}
+    String state(JSONObject x){switch(s(x,"status")){case "draft":return "等待生成 / 映射";case "ready":return "待执行";case "active":return "执行中";case "paused":return "已暂停";case "completed":return "已完成";default:return "待处理";}}
+    JSONArray linkedGoals(JSONObject x){
+        JSONArray output=arr();JSONArray goals=a(data,"goals");
+        for(int i=0;i<goals.length();i++){JSONObject g=at(goals,i);String id=s(g,"id");if(id.equals(s(x,"primary"))||contains(a(x,"links"),id))output.put(obj("id",id,"title",s(g,"title"),"details",s(g,"details"),"progress",Domain.progress(g)));}
+        return output;
+    }
+    void activate(JSONObject x){JSONArray all=a(data,"sessions");for(int i=0;i<all.length();i++){JSONObject other=at(all,i);if(other!=x&&"active".equals(s(other,"status")))put(other,"status","paused");}put(x,"status","active");save();openSession(x);}
+    void openSession(JSONObject x){
+        String status=s(x,"status");if("completed".equals(status)){review(x);return;}if("active".equals(status)||"paused".equals(status)){execution(x);return;}
+        screen(s(o(x,"path"),"title"),"主目标："+name(s(x,"primary")),this::sessions,false);
+        LinearLayout c=card();heading(c,"AI 生成与精准映射");muted(c,DISCLAIMER);paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
+        JSONArray stages=a(x,"process"),rows=a(x,"mapping");
+        if(stages.length()==0){
+            muted(c,"第一步：根据完整配置由 AI 生成过程。");
+            btn(c,"生成详细过程",true,()->runAi("生成角色扮演过程",Ai.processPrompt(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions").length()));save();openSession(x);}));
+        }else{
+            for(int i=0;i<stages.length();i++){JSONObject stage=at(stages,i);LinearLayout sc=card();heading(sc,s(stage,"title"));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(i<rows.length())mappingCard(sc,at(rows,i));}
+            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：将过程全文、所选路径的现实行动以及关联目标一起提交给 AI，完成一对一映射。");btn(action,"AI 精准映射",true,()->runAi("推理行动对应关系",Ai.mappingPrompt(x,linkedGoals(x),0,""),r->{put(x,"mapping",Domain.validateMapping(r,x,0));put(x,"status","ready");save();openSession(x);}));btn(action,"重新生成过程",false,()->runAi("重新生成角色扮演过程",Ai.processPrompt(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions").length()));save();openSession(x);}));}
+            else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"重新映射",false,()->runAi("重新推理映射",Ai.mappingPrompt(x,linkedGoals(x),0,""),r->{put(x,"mapping",Domain.validateMapping(r,x,0));save();openSession(x);}));}
+        }
+    }
+    void mappingCard(LinearLayout l,JSONObject row){label(l,"现实行动");paragraph(l,s(row,"instruction"));muted(l,"完成标准："+s(row,"evidence"));label(l,"对应理由");paragraph(l,s(row,"reason"));JSONArray sec=a(row,"secondary");for(int i=0;i<sec.length();i++){JSONObject x=at(sec,i);muted(l,"可共享 → "+name(s(x,"goalId"))+"："+s(x,"action")+"；"+s(x,"reason")+"；证据："+s(x,"evidence"));}}
+    void execution(JSONObject x){
+        int i=x.optInt("cursor");JSONArray rows=a(x,"mapping");if(i>=rows.length()){review(x);return;}
+        JSONObject row=at(rows,i),stage=at(a(x,"process"),i);
+        screen("阶段 "+(i+1)+" / "+rows.length(),name(s(x,"primary"))+"  ·  "+state(x),this::sessions,false);
+        LinearLayout summary=card();heading(summary,s(o(x,"path"),"title"));progress(summary,sessionProgress(x));muted(summary,"每个阶段只有提交真实行动证据后才推进。");
+        if("paused".equals(s(x,"status"))){btn(summary,"继续执行",true,()->perform(()->activate(x)));return;}
+        LinearLayout c=card();label(c,"角色扮演过程（虚构）");heading(c,s(stage,"title"));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));mappingCard(c,row);
+        LinearLayout actual=card();heading(actual,"实际完成确认");EditText note=edit(actual,"现实行动证据","",s(row,"evidence")+"（记录做了什么、结果如何）",true);
+        JSONArray sec=a(row,"secondary");LinkedHashMap<String,CheckBox> confirmations=new LinkedHashMap<>();
+        for(int j=0;j<sec.length();j++){JSONObject link=at(sec,j);String gid=s(link,"goalId");confirmations.put(gid,check(actual,"共享完成："+name(gid)+" — "+s(link,"action"),false));}
+        btn(actual,"确认本阶段实际完成",true,()->perform(()->{Set<String> checked=new HashSet<>();confirmations.forEach((k,cb)->{if(cb.isChecked())checked.add(k);});Domain.completeStage(data,x,val(note),checked);save();openSession(x);}));
+        LinearLayout feedback=card();heading(feedback,"实时反馈 · 动态调整");EditText feed=edit(feedback,"遇到了什么阻力？","", "例如：当前疲惫，行动需要拆小，或环境有变化",true);
+        btn(feedback,"AI 调整当前及后续阶段",false,()->{
+            String value=val(feed);if(value.isEmpty()){toast("请先填写反馈");return;}
+            runAi("分析反馈并调整未完成映射",Ai.mappingPrompt(x,linkedGoals(x),i,value),r->{JSONArray revised=Domain.validateMapping(r,x,i),updated=arr();for(int j=0;j<i;j++)updated.put(at(rows,j));for(int j=0;j<revised.length();j++)updated.put(at(revised,j));put(x,"mapping",updated);a(x,"adjustments").put(obj("cursor",i,"feedback",value,"previous",copy(rows),"revised",copy(revised),"time",System.currentTimeMillis()));save();execution(x);});
+        });
+        if(a(x,"links").length()>0){LinearLayout lc=card();heading(lc,"次要目标进度");for(int j=0;j<a(x,"links").length();j++){JSONObject g=goalBy(a(x,"links").optString(j));if(g!=null){muted(lc,s(g,"title")+" · "+Domain.progress(g)+"%");progress(lc,Domain.progress(g));}}}
+        btn(body,"暂停 / 切换目标",false,()->perform(()->{put(x,"status","paused");save();sessions();}));
+    }
+    void review(JSONObject x){
+        screen("旅程复盘",s(x,"goalTitle")+" · "+s(o(x,"path"),"title"),this::history,false);
+        LinearLayout c=card();heading(c,state(x));progress(c,sessionProgress(x));muted(c,"完成时间："+date(x.optLong("completed")));
+        JSONArray logs=a(x,"logs");for(int i=0;i<logs.length();i++){JSONObject log=at(logs,i);paragraph(c,(i+1)+". "+s(log,"instruction"));muted(c,"证据："+s(log,"note")+" · "+date(log.optLong("time")));}
+        JSONObject report=x.optJSONObject("review");if(report!=null){LinearLayout rc=card();heading(rc,"AI 复盘报告");label(rc,"总结");paragraph(rc,s(report,"summary"));label(rc,"有效因素");paragraph(rc,s(report,"effective"));label(rc,"瓶颈");paragraph(rc,s(report,"bottleneck"));label(rc,"下次行动建议");paragraph(rc,s(report,"next"));}
+        LinearLayout r=card();EditText reflection=edit(r,"你的补充复盘",s(x,"reflection"),"哪些有效、哪些无效、还差什么？",true);
+        btn(r,report==null?"生成 AI 复盘与下次建议":"更新 AI 复盘",true,()->{String text=val(reflection);runAi("基于真实证据复盘",Ai.reviewPrompt(x,text),result->{put(x,"review",Domain.validateReview(result));put(x,"reflection",text);Domain.achievements(data);save();review(x);});});
+        btn(r,x.optBoolean("best")?"取消最有效标记":"标记为最有效路径",false,()->perform(()->{boolean toggle=!x.optBoolean("best");JSONArray all=a(data,"sessions");if(toggle)for(int i=0;i<all.length();i++){JSONObject other=at(all,i);if(s(other,"primary").equals(s(x,"primary")))put(other,"best",false);}put(x,"best",toggle);save();review(x);}));
+        btn(r,"执行后手动关联其他目标",false,()->manualLink(x));
+        JSONObject g=goalBy(s(x,"primary"));if(g!=null)btn(r,"复制目标和本次参数",false,()->{JSONObject temp=copy(g);put(temp,"params",copy(o(x,"params")));goalEditor(null,temp);});
+        if(data.optBoolean("shareEnabled"))btn(r,"匿名分享策略模板",false,()->share(x));
+    }
+    void manualLink(JSONObject x){
+        screen("共享历史证据","仅关联确实已完成并对新目标有效的阶段",()->review(x),false);
+        JSONArray all=a(data,"goals"),logs=a(x,"logs");
+        if(logs.length()==0){muted(body,"没有已执行阶段可关联。");return;}
+        ArrayList<JSONObject> available=new ArrayList<>();ArrayList<String> names=new ArrayList<>();
+        for(int i=0;i<all.length();i++){JSONObject g=at(all,i);if(!s(g,"id").equals(s(x,"primary"))){available.add(g);names.add(s(g,"title"));}}
+        if(available.isEmpty()){muted(body,"没有其他目标，请先创建目标。");return;}
+        LinearLayout c=card();Spinner goal=select(c,"次要目标",names.toArray(new String[0]),names.get(0));
+        LinkedHashMap<String,CheckBox> chosen=new LinkedHashMap<>();for(int i=0;i<logs.length();i++){JSONObject log=at(logs,i);chosen.put(s(log,"stageId"),check(c,s(log,"instruction")+" — "+s(log,"note"),false));}
+        EditText actual=edit(c,"共享理由与实际证据","","说明这些行动怎样推动所选目标",true);
+        btn(c,"确认关联与同步进度",true,()->perform(()->{
+            String note=val(actual);if(note.isEmpty())throw new IllegalArgumentException("请输入实际共享理由与证据");
+            Set<String> stages=new HashSet<>();chosen.forEach((k,cb)->{if(cb.isChecked())stages.add(k);});if(stages.isEmpty())throw new IllegalArgumentException("请选择实际共享的阶段");
+            JSONObject g=available.get(goal.getSelectedItemPosition());String gid=s(g,"id");
+            if(!contains(a(x,"links"),gid))a(x,"links").put(gid);
+            for(int i=0;i<logs.length();i++){JSONObject log=at(logs,i);if(stages.contains(s(log,"stageId"))){Domain.addEvidence(g,s(x,"id"),s(log,"stageId"),s(log,"instruction"),s(log,"note")+"；共享理由："+note);if(!contains(a(log,"secondary"),gid))a(log,"secondary").put(gid);}}
+            JSONArray manual=a(x,"manualLinks");manual.put(obj("goalId",gid,"stages",new JSONArray(stages),"reason",note,"time",System.currentTimeMillis()));put(x,"manualLinks",manual);
+            Domain.achievements(data);save();review(x);
+        }));
+    }
+    void history(){
+        currentTab="history";screen("成长与复盘","对比不同路径的实际效果",null,true);
+        LinearLayout awards=card();heading(awards,"成就");String[] available={"第一步","持续行动","完整旅程","多目标协同","挑战突破","经验复盘","目标达成"};
+        JSONArray unlocked=a(data,"achievements");for(String v:available)add(awards,txt((contains(unlocked,v)?"✓  ":"○  ")+v,15,contains(unlocked,v)?GREEN:MUTED,false),8);
+        LinearLayout compare=card();heading(compare,"路径效果对比");JSONArray goals=a(data,"goals"),sessions=a(data,"sessions");
+        boolean has=false;
+        for(int g=0;g<goals.length();g++){
+            JSONObject goal=at(goals,g);boolean show=false;LinkedHashMap<String,int[]> groups=new LinkedHashMap<>();
+            for(int j=0;j<sessions.length();j++){JSONObject x=at(sessions,j);if(!s(goal,"id").equals(s(x,"primary")))continue;
+                String title=s(o(x,"path"),"title");int[] stats=groups.computeIfAbsent(title,k->new int[5]);stats[0]++;stats[1]+=x.optInt("cursor");stats[2]+=a(o(x,"path"),"actions").length();if("completed".equals(s(x,"status")))stats[3]++;if(x.optBoolean("best"))stats[4]=1;}
+            if(!groups.isEmpty()){has=true;label(compare,s(goal,"title"));for(Map.Entry<String,int[]> e:groups.entrySet()){int[] m=e.getValue();paragraph(compare,e.getKey()+(m[4]>0?"  ★ 最有效":""));progress(compare,100*m[1]/Math.max(1,m[2]));muted(compare,"执行 "+m[1]+"/"+m[2]+" 阶段 · 完成 "+m[3]+"/"+m[0]+" 次旅程");}}
+        }
+        if(!has)muted(compare,"实际执行后显示路径完成率与最有效标记。");
+        for(int i=sessions.length()-1;i>=0;i--){JSONObject x=at(sessions,i);LinearLayout c=card();heading(c,s(x,"goalTitle"));paragraph(c,s(o(x,"path"),"title")+(x.optBoolean("best")?" · ★":""));muted(c,state(x)+" · "+date(x.optLong("created")));btn(c,"查看记录",false,()->openSession(x));}
+        btn(body,"导出本地历史记录（JSON）",false,this::export);
+    }
+    void export(){
+        new AlertDialog.Builder(this).setTitle("导出敏感历史记录？").setMessage("文件包含你的目标、角色参数、过程和现实行动证据，不包含 API Key。请保存在安全位置。").setNegativeButton("取消",null).setPositiveButton("选择文件",(d,w)->{
+            exportSnapshot=data.toString();Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.setType("application/json");intent.addCategory(Intent.CATEGORY_OPENABLE);intent.putExtra(Intent.EXTRA_TITLE,"DesirePath-history-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.ROOT).format(new Date())+".json");startActivityForResult(intent,71);
+        }).show();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent intent){
+        super.onActivityResult(request,result,intent);if(request==71&&result==RESULT_OK&&intent!=null&&intent.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"w")){if(out==null||exportSnapshot.isEmpty())throw new IOException("暂无有效导出数据");out.write(exportSnapshot.getBytes(StandardCharsets.UTF_8));toast("导出成功");}catch(Exception e){err(e);}finally{exportSnapshot="";}}
+        else if(request==71)exportSnapshot="";
+    }
+    void share(JSONObject x){
+        if(!data.optBoolean("shareEnabled"))return;
+        String template="DesirePath 匿名策略模板\n路径策略：明确成功标准 → 选择可行路径 → 分步行动 → 记录证据 → 动态反馈 → 复盘。\n阶段数："+a(o(x,"path"),"actions").length()+"\n已完成阶段："+x.optInt("cursor")+"\n难度："+s(o(x,"params"),"difficulty")+"\n不包含目标名称、角色身份、过程内容、反馈或证据。";
+        new AlertDialog.Builder(this).setTitle("匿名分享预览").setMessage(template).setNegativeButton("取消",null).setPositiveButton("分享",(d,w)->{Intent send=new Intent(Intent.ACTION_SEND);send.setType("text/plain");send.putExtra(Intent.EXTRA_TEXT,template);startActivity(Intent.createChooser(send,"匿名分享"));}).show();
+    }
+    void settings(){
+        currentTab="settings";screen("设置","AI 服务 · 隐私与分享",null,true);
+        LinearLayout c=card();heading(c,"AI 服务配置");muted(c,"支持 OpenAI 兼容 Chat Completions HTTPS 接口。请填写供应商提供的完整接口 URL、可用模型 ID 与 API Key。");
+        EditText endpoint=edit(c,"API 地址",store.endpoint(),"https://供应商/v1/chat/completions",false);
+        EditText model=edit(c,"模型 ID",store.model(),"填写供应商支持的模型",false);
+        EditText key=edit(c,"API Key","","留空保留已保存密钥",false);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        try{muted(c,store.getKey().isEmpty()?"尚未设置 API Key":"API Key 已安全保存");}catch(Exception e){muted(c,"已保存密钥不可读取，请重新填写。");}
+        CheckBox cloud=check(c,"同意在调用 AI 时向配置的供应商发送相关目标、角色配置、过程、行动和反馈数据",store.prefs.getBoolean("aiConsent",false));
+        btn(c,"保存 AI 配置",true,()->perform(()->{
+            try{java.net.URL u=new java.net.URL(val(endpoint));if(!"https".equalsIgnoreCase(u.getProtocol())||u.getUserInfo()!=null||u.getHost().isEmpty())throw new IllegalArgumentException("仅允许 HTTPS 端点");if(val(model).isEmpty())throw new IllegalArgumentException("模型不能为空");if(!val(key).isEmpty())store.setKey(val(key));store.prefs.edit().putString("endpoint",val(endpoint)).putString("model",val(model)).putBoolean("aiConsent",cloud.isChecked()).apply();toast("配置已保存");settings();}catch(Exception e){throw new IllegalArgumentException("配置无法保存："+e.getMessage());}
+        }));
+        btn(c,"测试已保存的 AI 连接",false,()->runAi("测试连接","返回简单 JSON：{\"ok\":true}。不要包含个人数据。",r->{if(!r.optBoolean("ok"))throw new IllegalArgumentException("接口响应格式不符合预期");toast("AI 连接成功");}));
+        btn(c,"清除本地 API Key",false,()->new AlertDialog.Builder(this).setTitle("清除密钥？").setPositiveButton("清除",(d,w)->perform(()->{try{store.setKey("");settings();}catch(Exception e){throw new IllegalStateException("无法清除密钥");}})).setNegativeButton("取消",null).show());
+        LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,DISCLAIMER);muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
+        CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
+        muted(privacy,"DesirePath V2.6");
+    }
+    interface Result {void accept(JSONObject result);}
+    void runAi(String message,String prompt,Result result){
+        if(busy)return;
+        if(!store.prefs.getBoolean("aiConsent",false)){new AlertDialog.Builder(this).setTitle("需配置 AI 服务").setMessage("AI 推理、生成和映射需调用你选择的服务。请填写配置并同意数据发送。").setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
+        final String endpoint=store.endpoint(),model=store.model(),key;try{key=store.getKey();if(key.isEmpty()||model.isEmpty())throw new IllegalArgumentException("请在设置中配置模型和 API Key。");}catch(Exception e){err(e);return;}
+        busy=true;ProgressDialog dialog=new ProgressDialog(this);dialog.setTitle(message);dialog.setMessage("正在等待 AI 返回结构化结果…");dialog.setCancelable(false);dialog.show();
+        worker.submit(()->{try{JSONObject response=Ai.request(endpoint,key,model,prompt);runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;dialog.dismiss();perform(()->result.accept(response));});}catch(Exception e){runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;dialog.dismiss();err(e);});}});
+    }
+}
