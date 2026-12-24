@@ -1,4 +1,4 @@
-# DesirePath · V2.6.13
+# DesirePath · V2.6.14
 
 Azure 仅查询指定的 Foundry 项目部署，不遍历订阅或请求资源级模型目录。填写项目概述中的终结点（`https://资源名.services.ai.azure.com/api/projects/项目名`）、Entra 令牌及推理 API Key，保存后选择部署。令牌可在 Azure Cloud Shell 中运行 `az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv` 获取。令牌在本机加密保存，过期后重新填写。仅手动配置推理时可不填项目与令牌。
 
@@ -29,7 +29,7 @@ AI 模型及密钥由用户配置；没有预置或提交密钥。模型拒绝�
 - APK: `app/build/outputs/apk/debug/app-debug.apk`。Debug APK 用于测试，正式分发需配置签名及验收。
 
 ## 数据
-数据存储于应用私有目录，Android Keystore 加密 API 密钥；禁用系统备份和截图。导出通过系统文件选择器，明确提示敏感数据。匿名分享默认关闭，仅输出不含目标、角色、反馈或证据的策略模板。AI 调用经过用户授权发送必要数据到自己配置的服务商。读取本地记录时会把 schema 迁移到 4，并为旧行动、阶段和映射补齐机制、触发、性爱进程与现实调整说明，同时把已有过程和映射写入历史。导出包含这些历史版本，仍不包含 API Key。
+数据存储于应用私有目录，Android Keystore 加密 API 密钥；禁用系统备份。截图和录屏默认禁止，可在设置的本地隐私中打开「允许截图和录屏」。导出通过系统文件选择器，明确提示敏感数据。匿名分享默认关闭，仅输出不含目标、角色、反馈或证据的策略模板。AI 调用经过用户授权发送必要数据到自己配置的服务商。读取本地记录时会把 schema 迁移到 4，并为旧行动、阶段和映射补齐机制、触发、性爱进程与现实调整说明，同时把已有过程和映射写入历史。导出包含这些历史版本，仍不包含 API Key。
 
 ## 验收
 参见 [V2.6 功能验收清单](docs/acceptance.md)。

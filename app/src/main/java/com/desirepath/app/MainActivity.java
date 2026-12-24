@@ -27,8 +27,14 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
         store=new Store(this);
+        applyScreenshotPolicy();
         try{data=store.load();}catch(Exception e){new AlertDialog.Builder(this).setTitle("无法读取本地记录").setMessage("为避免覆盖原记录，应用将退出。").setPositiveButton("退出",(d,w)->finish()).setCancelable(false).show();return;}
         home();
+    }
+    void applyScreenshotPolicy(){
+        boolean allow=Privacy.allowScreenshots(store.prefs.getBoolean(Privacy.ALLOW_SCREENSHOTS,false));
+        if(allow)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
     }
     Transport.Progress active;
     @Override protected void onDestroy(){if(active!=null)active.cancel();super.onDestroy();worker.shutdownNow();catalogs.shutdownNow();}
@@ -838,9 +844,14 @@ public class MainActivity extends Activity {
         azureProfile();
         profile(Route.PROCESS,"xAI · 角色过程与映射");
         profile(Route.GENERAL,"其他兼容接口");
-        LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
+        LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、密钥通过 Android Keystore 加密。截图和录屏默认禁止，可用下方开关允许。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
+        CheckBox screenshots=check(privacy,"允许截图和录屏",Privacy.allowScreenshots(store.prefs.getBoolean(Privacy.ALLOW_SCREENSHOTS,false)));
+        screenshots.setOnCheckedChangeListener((b,checked)->perform(()->{
+            if(!store.prefs.edit().putBoolean(Privacy.ALLOW_SCREENSHOTS,checked).commit())throw new IllegalStateException("保存截图设置失败");
+            applyScreenshotPolicy();
+        }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.13");
+        muted(privacy,"DesirePath V2.6.14");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}
