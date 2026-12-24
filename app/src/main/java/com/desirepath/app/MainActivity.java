@@ -187,17 +187,43 @@ public class MainActivity extends Activity {
         return output;
     }
     void activate(JSONObject x){JSONArray all=a(data,"sessions");for(int i=0;i<all.length();i++){JSONObject other=at(all,i);if(other!=x&&"active".equals(s(other,"status")))put(other,"status","paused");}put(x,"status","active");save();openSession(x);}
+    String template(){return store.prefs.getString("processTemplate",ProcessTemplate.DEFAULT);}
+    String renderProcess(JSONObject x){return ProcessTemplate.render(x,template());}
+    void editTemplate(JSONObject session){
+        LinearLayout panel=vertical();panel.setPadding(dp(20),dp(10),dp(20),dp(10));
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        muted(panel,"全局设置 · 仅影响此后生成或重新生成的过程。内容保存在本机，生成时发给 xAI。");
+        muted(panel,ProcessTemplate.HELP);
+        EditText editor=edit(panel,"生成指令",template(),"请输入生成要求",true);
+        editor.setMinLines(6);
+        muted(panel,"联网搜索、成年与同意要求、阶段数和 JSON 结构始终保留。请勿填写密钥。");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("角色扮演过程提示词").setView(scroll).setNegativeButton("取消",null).create();
+        btn(panel,"保存提示词",true,()->{
+            if(val(editor).isEmpty()){editor.setError("请输入指令或恢复默认");return;}
+            if(!store.prefs.edit().putString("processTemplate",val(editor)).commit()){toast("保存失败，请检查存储空间");return;}
+            dialog.dismiss();toast("已保存，下次生成时生效");
+        });
+        if(session!=null)btn(panel,"用当前旅程预览 · 不发送",false,()->{
+            TextView preview=txt("系统指令\\n"+Ai.SYSTEM+"\\n\\n生成请求\\n"+ProcessTemplate.render(session,val(editor)),14,WHITE,false);
+            preview.setPadding(dp(16),dp(12),dp(16),dp(12));preview.setTextIsSelectable(true);
+            ScrollView view=new ScrollView(this);view.addView(preview);
+            new AlertDialog.Builder(this).setTitle("本地预览").setView(view).setPositiveButton("返回编辑",null).show();
+        });
+        btn(panel,"填入默认提示词",false,()->editor.setText(ProcessTemplate.DEFAULT));
+        dialog.show();
+    }
     void openSession(JSONObject x){
         String status=s(x,"status");if("completed".equals(status)){review(x);return;}if("active".equals(status)||"paused".equals(status)){execution(x);return;}
         screen(s(o(x,"path"),"title"),"主目标："+name(s(x,"primary")),this::sessions,false);
         LinearLayout c=card();heading(c,"AI 生成与精准映射");muted(c,x.optBoolean("searchVerified")?"xAI · 已确认联网搜索":"生成使用 xAI 联网搜索，映射仅发送给 xAI");muted(c,DISCLAIMER);muted(c,"行动节奏 · "+Planning.loadRule(o(x,"params")));muted(c,"映射含独立 AI 复核。未通过时自动修订一次，每轮共 2–4 次 xAI 调用。");paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
         JSONArray stages=a(x,"process"),rows=a(x,"mapping");
+        if(rows.length()==0)btn(c,"编辑并预览过程提示词",false,()->editTemplate(x));
         if(stages.length()==0){
             muted(c,"第一步：根据完整配置由 AI 生成过程。");
-            btn(c,"生成详细过程",true,()->runAi(Route.PROCESS,"生成角色扮演过程",Ai.processPrompt(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));
+            btn(c,"生成详细过程",true,()->runAi(Route.PROCESS,"生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));
         }else{
             for(int i=0;i<stages.length();i++){JSONObject stage=at(stages,i);LinearLayout sc=card();heading(sc,s(stage,"title"));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(i<rows.length())mappingCard(sc,at(rows,i));}
-            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：将过程全文、所选路径的现实行动以及关联目标一起提交给 AI，完成一对一映射。");btn(action,"AI 精准映射",true,()->mapWithReview(x,0,"",""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",Ai.processPrompt(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));}
+            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：将过程全文、所选路径的现实行动以及关联目标一起提交给 AI，完成一对一映射。");btn(action,"AI 精准映射",true,()->mapWithReview(x,0,"",""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));}
             else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"重新映射",false,()->mapWithReview(x,0,"",""));}
         }
     }
@@ -451,12 +477,13 @@ public class MainActivity extends Activity {
         currentTab="settings";screen("设置","角色过程与映射仅使用 xAI",null,true);
         settingsStatus=txt("路径与复盘当前使用 "+(general()==Route.AZURE?"Azure":"兼容接口"),15,GOLD,true);
         add(body,settingsStatus,10);
+        btn(body,"自定义角色扮演过程提示词",false,()->editTemplate(null));
         azureProfile();
         profile(Route.PROCESS,"xAI · 角色过程与映射");
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,DISCLAIMER);muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.3");
+        muted(privacy,"DesirePath V2.6.4");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){
