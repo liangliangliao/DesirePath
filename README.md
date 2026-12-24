@@ -1,4 +1,4 @@
-# DesirePath · V2.6.14
+# DesirePath · V2.6.15
 
 Azure 仅查询指定的 Foundry 项目部署，不遍历订阅或请求资源级模型目录。填写项目概述中的终结点（`https://资源名.services.ai.azure.com/api/projects/项目名`）、Entra 令牌及推理 API Key，保存后选择部署。令牌可在 Azure Cloud Shell 中运行 `az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv` 获取。令牌在本机加密保存，过期后重新填写。仅手动配置推理时可不填项目与令牌。
 
@@ -27,6 +27,8 @@ AI 模型及密钥由用户配置；没有预置或提交密钥。模型拒绝�
   `gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`
 - GitHub Actions workflow **DesirePath Android** 可自动构建并上传 debug APK/测试报告。
 - APK: `app/build/outputs/apk/debug/app-debug.apk`。Debug APK 用于测试，正式分发需配置签名及验收。
+- Debug 和测试 APK 使用仓库内固定的测试签名 `app/signing/desirepath-debug-test.p12`，本地构建和 CI 使用同一证书，因此新版本可以覆盖安装并保留本地数据。该密钥只用于测试，不能用于应用商店或正式分发。密码写在 `app/build.gradle` 中，仅用于打开这份公开测试密钥。
+- 切换到固定测试签名后，需要**最后卸载一次**当前已安装的版本，因为旧包是用每次构建都不同的随机 debug 密钥签名的。卸载会清除本地数据；如需保留历史，请先在应用内导出。此后新的 debug APK 可作为更新安装。
 
 ## 数据
 数据存储于应用私有目录，Android Keystore 加密 API 密钥；禁用系统备份。截图和录屏默认禁止，可在设置的本地隐私中打开「允许截图和录屏」。导出通过系统文件选择器，明确提示敏感数据。匿名分享默认关闭，仅输出不含目标、角色、反馈或证据的策略模板。AI 调用经过用户授权发送必要数据到自己配置的服务商。读取本地记录时会把 schema 迁移到 4，并为旧行动、阶段和映射补齐机制、触发、性爱进程与现实调整说明，同时把已有过程和映射写入历史。导出包含这些历史版本，仍不包含 API Key。
