@@ -136,7 +136,9 @@ final class Transport {
                 case "response.output_text.delta":
                     delta.append(s(event,"delta"));progress.chars=delta.length();progress.phase="接收正文";break;
                 case "response.output_text.done":
-                    doneText=s(event,"text");progress.phase="核对响应";break;
+                    doneText=s(event,"text");
+                    if(!doneText.isEmpty())progress.chars=doneText.length();
+                    progress.phase="核对响应";break;
                 case "response.output_item.done":
                     JSONObject item=o(event,"item");
                     items.put(item);

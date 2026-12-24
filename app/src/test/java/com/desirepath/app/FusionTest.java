@@ -184,11 +184,33 @@ public class FusionTest {
         try{Planning.validate(obj("mapping",rows),session,0);fail();}
         catch(IllegalArgumentException expected){assertTrue(expected.getMessage().length()>0);}
     }
-    @Test(expected=IllegalArgumentException.class) public void stageMustNameActions(){
-        Domain.validateProcess(obj("stages",arr(
-            obj("title","打开","narrative","阅读","mechanism","起步","actionIds",arr("A9"),"phase","前戏"),
+    @Test public void unknownActionIdsAreReboundInPathOrder(){
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A9"),
             phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
             phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
+        assertEquals("A1",a(at(stages,0),"actionIds").optString(0));
+        assertEquals("A2",a(at(stages,1),"actionIds").optString(0));
+        assertEquals("A3",a(at(stages,2),"actionIds").optString(0));
+    }
+    @Test public void skippedAndReversedActionLinksAreRepaired(){
+        JSONArray skipped=Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A2"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A3"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A1"))),sampleActions());
+        assertEquals("A1",a(at(skipped,0),"actionIds").optString(0));
+        assertEquals("A3",a(at(skipped,2),"actionIds").optString(0));
+        JSONArray reversed=Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("两件小事","连续阅读并复盘","坚持二十分钟并复盘三个要点","余韵","A3","A2"))),sampleActions());
+        assertEquals("A1",a(at(reversed,0),"actionIds").optString(0));
+        assertEquals("A2",a(at(reversed,0),"actionIds").optString(1));
+        assertEquals("A3",a(at(reversed,1),"actionIds").optString(0));
+        JSONArray overflow=Domain.validateProcess(obj("stages",arr(
+            phased("前两步","还没开始阅读并坚持","起步还没开始阅读并坚持二十分钟","前戏","A1","A2"),
+            phased("收束","写下三个要点","复盘三个要点","余韵","A2","A3"))),sampleActions());
+        assertEquals(1,a(at(overflow,1),"actionIds").length());
+        assertEquals("A3",a(at(overflow,1),"actionIds").optString(0));
     }
     @Test public void processPromptIncludesMechanisms(){
         JSONObject session=obj("goalTitle","阅读","params",Domain.defaultParams(),"path",obj("title","机制阅读","actions",sampleActions()));

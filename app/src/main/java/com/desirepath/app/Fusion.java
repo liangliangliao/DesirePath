@@ -2,6 +2,7 @@ package com.desirepath.app;
 
 import org.json.*;
 import java.util.*;
+import java.util.Locale;
 import static com.desirepath.app.Jsons.*;
 
 final class Fusion {
@@ -253,6 +254,15 @@ final class Fusion {
             JSONObject stage=at(stages,i);
             req(stage,"title");req(stage,"narrative");req(stage,"mechanism");
             put(stage,"id","S"+(i+1));
+            JSONArray actionIds=normalizeActionIds(ids(stage,"actionIds","actionId"),actions);
+            if(actionIds.length()>2)actionIds=arr(actionIds.optString(0),actionIds.optString(1));
+            put(stage,"actionIds",actionIds);
+            if(actionIds.length()>0)put(stage,"actionId",actionIds.optString(0));
+            if(s(stage,"phase").trim().isEmpty())put(stage,"phase",inferPhase(i,stages.length()));
+        }
+        if(!coverageHolds(stages,actions))repairActionLinks(stages,actions);
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
             JSONArray actionIds=ids(stage,"actionIds","actionId");
             if(actionIds.length()==0)throw new IllegalArgumentException("阶段 "+(i+1)+" 必须标明对应行动");
             if(actionIds.length()>2)throw new IllegalArgumentException("一个阶段最多承载两个行动");
@@ -260,10 +270,91 @@ final class Fusion {
             put(stage,"actionIds",actionIds);
             put(stage,"actionId",actionIds.optString(0));
             req(stage,"phase");
+            bindMechanism(stage,actions,actionIds);
         }
         checkStageCoverage(stages,actions);
         checkPhaseOrder(stages,actions);
         return stages;
+    }
+    static JSONArray normalizeActionIds(JSONArray raw,JSONArray actions){
+        JSONArray out=arr();
+        for(int i=0;i<raw.length();i++){
+            String id=resolveActionId(actions,raw.optString(i));
+            if(!id.isEmpty()&&!contains(out,id))out.put(id);
+        }
+        return out;
+    }
+    static String resolveActionId(JSONArray actions,String raw){
+        String value=raw==null?"":raw.trim();
+        if(value.isEmpty())return "";
+        if(indexOf(actions,value)>=0)return value;
+        String upper=value.toUpperCase(Locale.ROOT);
+        if(indexOf(actions,upper)>=0)return upper;
+        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(\\d+)").matcher(value);
+        if(matcher.find()){
+            String id="A"+Integer.parseInt(matcher.group(1));
+            if(indexOf(actions,id)>=0)return id;
+        }
+        for(int i=0;i<actions.length();i++){
+            JSONObject action=at(actions,i);
+            if(value.equals(s(action,"action")))return s(action,"id");
+        }
+        return "";
+    }
+    static boolean coverageHolds(JSONArray stages,JSONArray actions){
+        try{checkStageCoverage(copy(stages),actions);return true;}
+        catch(IllegalArgumentException e){
+            String message=String.valueOf(e.getMessage());
+            return message.contains("未围绕对应行动的机制展开")||message.contains("解释现实行动")||message.contains("角色扮演");
+        }
+    }
+    static void repairActionLinks(JSONArray stages,JSONArray actions){
+        int stageCount=stages.length(),actionCount=actions.length();
+        if(stageCount==0||actionCount==0)return;
+        JSONArray plan=plannedActionIds(stageCount,actionCount,actions);
+        for(int i=0;i<stageCount;i++){
+            JSONObject stage=at(stages,i);
+            JSONArray actionIds=a(at(plan,i),"actionIds");
+            put(stage,"actionIds",copy(actionIds));
+            put(stage,"actionId",actionIds.optString(0));
+        }
+    }
+    static JSONArray plannedActionIds(int stageCount,int actionCount,JSONArray actions){
+        JSONArray plan=arr();
+        int action=0;
+        if(stageCount>=actionCount){
+            int spans=stageCount-actionCount;
+            for(int i=0;i<actionCount;i++){
+                String id=s(at(actions,i),"id");
+                plan.put(obj("actionIds",arr(id)));
+                if(spans>0){plan.put(obj("actionIds",arr(id)));spans--;}
+            }
+        }else{
+            int pairs=actionCount-stageCount;
+            for(int i=0;i<stageCount;i++){
+                if(pairs>0&&action+1<actionCount){
+                    plan.put(obj("actionIds",arr(s(at(actions,action),"id"),s(at(actions,action+1),"id"))));
+                    action+=2;pairs--;
+                }else{
+                    plan.put(obj("actionIds",arr(s(at(actions,action),"id"))));
+                    action++;
+                }
+            }
+        }
+        return plan;
+    }
+    static void bindMechanism(JSONObject stage,JSONArray actions,JSONArray actionIds){
+        String mechanism=s(stage,"mechanism");
+        String tied=Planning.normalize(mechanism+" "+s(stage,"title"));
+        boolean ok=false;
+        StringBuilder extra=new StringBuilder();
+        for(int i=0;i<actionIds.length();i++){
+            JSONObject action=actionById(actions,actionIds.optString(i));
+            if(overlap(tied,action)>0)ok=true;
+            if(extra.length()>0)extra.append(' ');
+            extra.append(mechanismText(action));
+        }
+        if(!ok&&extra.length()>0)put(stage,"mechanism",(mechanism+" "+extra).trim());
     }
     static void checkStageCoverage(JSONArray stages,JSONArray actions){
         int actionCursor=0,span=0;String spanning="";

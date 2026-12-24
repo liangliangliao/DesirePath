@@ -63,7 +63,7 @@ final class Ai {
                 if(content.isEmpty())throw new IOException("服务有响应，但未返回文本，请检查模型与所选接口");
                 return obj("ok",true);
             }
-            if(content.startsWith("```")){int line=content.indexOf('\n');int end=content.lastIndexOf("```");if(line>=0&&end>line)content=content.substring(line+1,end).trim();}
+            content=extractJson(content);
             if(content.isEmpty())throw new IOException("AI 未返回可用结果");
             try{
                 JSONObject parsed=new JSONObject(content);
@@ -71,5 +71,35 @@ final class Ai {
                 return parsed;
             }catch(JSONException e){throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。");}
 
+    }
+    static String extractJson(String content){
+        if(content==null)return "";
+        String text=content.trim();
+        if(text.isEmpty())return "";
+        text=text.replaceAll("\\[\\[?\\d+\\]?\\]\\([^)]*\\)","").trim();
+        if(text.startsWith("```")){
+            int line=text.indexOf('\n');
+            int end=text.lastIndexOf("```");
+            if(line>=0&&end>line)text=text.substring(line+1,end).trim();
+        }
+        int start=text.indexOf('{');
+        if(start<0)return text;
+        int depth=0;boolean quoted=false,escape=false;
+        for(int i=start;i<text.length();i++){
+            char c=text.charAt(i);
+            if(quoted){
+                if(escape)escape=false;
+                else if(c=='\\')escape=true;
+                else if(c=='"')quoted=false;
+                continue;
+            }
+            if(c=='"')quoted=true;
+            else if(c=='{')depth++;
+            else if(c=='}'){
+                depth--;
+                if(depth==0)return text.substring(start,i+1);
+            }
+        }
+        return text.substring(start).trim();
     }
 }
