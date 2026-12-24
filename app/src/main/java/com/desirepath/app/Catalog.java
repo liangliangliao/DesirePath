@@ -31,18 +31,59 @@ final class Catalog {
             throw new IllegalArgumentException("请粘贴 Azure 资源 ID，从 /subscriptions/ 开始，到账户名结束");
         return ARM+clean+"/deployments"+API;
     }
+    static String detail(String field,String value){
+        return value.isEmpty()||"null".equals(value)?"":" · "+field+value;
+    }
     static List<Entry> parse(JSONObject page,boolean deployed,String resource){
         List<Entry> list=new ArrayList<>();
-        JSONArray rows=a(page,deployed?"value":"data");
+        JSONArray rows=a(page,deployed?"value":page.has("models")?"models":"data");
         for(int i=0;i<rows.length();i++){
             JSONObject row=at(rows,i);
             String id=req(row,deployed?"name":"id");
             JSONObject properties=o(row,"properties"),model=o(properties,"model");
-            String name=s(model,"name");
-            String detail=deployed?s(model,"format")+" "+name+" "+s(model,"version")+" · "+s(properties,"provisioningState"):s(row,"owned_by");
-            list.add(new Entry(id,id+(detail.trim().isEmpty()?"":"\n"+detail.trim())+(resource.isEmpty()?"":"\n"+resource),resource,name));
+            String name=deployed?s(model,"name"):id;
+            String version=s(deployed?model:row,"version");
+            String type=deployed?s(model,"format"):s(row,"owned_by");
+            String info=deployed?"实际部署 · "+name:page.has("models")?"语言模型":"模型";
+            String label=id+"\n"+info+detail("",type)+detail("版本 ",version)
+                +detail("",s(properties,"provisioningState"))+(resource.isEmpty()?"":"\n"+resource);
+            list.add(new Entry(id,label,resource,name));
+            if(!deployed){
+                JSONArray aliases=a(row,"aliases");
+                for(int k=0;k<aliases.length();k++){
+                    String alias=aliases.optString(k,"").trim();
+                    if(!alias.isEmpty()&&!alias.equals(id))
+                        list.add(new Entry(alias,alias+"\n别名 → "+id+detail("版本 ",version),resource,name));
+                }
+            }
         }
         return list;
+    }
+    static List<Entry> combine(List<Entry> base,List<Entry> extended){
+        Map<String,Entry> entries=new TreeMap<>();
+        for(Entry entry:base)entries.put(entry.id,entry);
+        for(Entry entry:extended)entries.put(entry.id,entry);
+        return new ArrayList<>(entries.values());
+    }
+    static List<Entry> xai(String key)throws Exception{
+        List<Entry> base=new ArrayList<>(),extended=new ArrayList<>();
+        Exception failure=null;
+        try{base=models(XAI,key,false,"");}catch(Exception e){failure=e;}
+        try{extended=models("https://api.grok.com/v1/language-models",key,false,"");}
+        catch(Exception e){if(base.isEmpty())throw e;failure=e;}
+        List<Entry> result=combine(base,extended);
+        if(failure!=null){
+            if(result.isEmpty())throw failure;
+            result.add(0,new Entry("","部分接口不可用，版本或模型可能不全","",""));
+        }
+        return result;
+    }
+    static String directory(String address,boolean azure){
+        if(azure)return origin(address)+"/openai/v1/models";
+        URI uri=URI.create(address);
+        String path=uri.getRawPath();
+        if(!path.endsWith("/chat/completions"))throw new IllegalArgumentException("此兼容地址不提供标准模型目录，请手动填写模型");
+        return origin(address)+path.substring(0,path.length()-"/chat/completions".length())+"/models";
     }
     static List<JSONObject> pages(String first,String token)throws Exception{
         if(token.isEmpty())throw new IllegalArgumentException("请填写相应凭据");

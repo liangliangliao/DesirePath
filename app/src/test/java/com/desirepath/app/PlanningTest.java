@@ -43,7 +43,7 @@ public class PlanningTest {
         put(p,"emotion","疲惫");assertTrue(Planning.loadRule(p).contains("休息"));
     }
     @Test public void selectedPathIncluded(){
-        assertTrue(Ai.processPrompt(obj("path",obj("title","UNIQUE_TITLE"))).contains("UNIQUE_TITLE"));
+        assertTrue(ProcessTemplate.render(obj("path",obj("title","UNIQUE_TITLE")),"{{路径}}").contains("UNIQUE_TITLE"));
     }
     @Test(expected=IllegalArgumentException.class) public void rejectsEquivalentActionSets(){
         JSONArray paths=arr();

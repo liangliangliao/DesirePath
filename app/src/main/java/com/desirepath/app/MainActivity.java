@@ -20,7 +20,6 @@ import static com.desirepath.app.Jsons.*;
 
 public class MainActivity extends Activity {
     static final int BG=Color.rgb(22,24,39),PANEL=Color.rgb(34,38,56),PANEL2=Color.rgb(45,49,69),GOLD=Color.rgb(222,181,125),WHITE=Color.rgb(245,244,246),MUTED=Color.rgb(177,181,199),GREEN=Color.rgb(120,211,170);
-    static final String DISCLAIMER="所有角色扮演皆为虚构，仅限自愿、具有同意能力的成年人。任何角色设定均不代表现实同意；双方可随时停止。现实行动才是目标进度依据。本应用不是医疗或心理治疗服务。";
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     Store store;JSONObject data;LinearLayout root,body;String currentTab="goals";Runnable back;boolean busy;String exportSnapshot="";
     @Override public void onCreate(Bundle saved){
@@ -30,11 +29,9 @@ public class MainActivity extends Activity {
         store=new Store(this);
         try{data=store.load();}catch(Exception e){new AlertDialog.Builder(this).setTitle("无法读取本地记录").setMessage("为避免覆盖原记录，应用将退出。").setPositiveButton("退出",(d,w)->finish()).setCancelable(false).show();return;}
         home();
-        if(!store.prefs.getBoolean("adultConsent",false))consent();
     }
-    @Override protected void onDestroy(){super.onDestroy();worker.shutdownNow();}
+    @Override protected void onDestroy(){super.onDestroy();worker.shutdownNow();catalogs.shutdownNow();}
     @Override public void onBackPressed(){if(busy)return;if(back!=null)back.run();else super.onBackPressed();}
-    void consent(){new AlertDialog.Builder(this).setTitle("使用须知与成年确认").setMessage(DISCLAIMER+"\n\n我已成年，明白虚构角色扮演和真实行动的区别。").setPositiveButton("确认并进入",(d,w)->store.prefs.edit().putBoolean("adultConsent",true).apply()).setNegativeButton("退出",(d,w)->finish()).setCancelable(false).show();}
     public int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
     GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -146,7 +143,7 @@ public class MainActivity extends Activity {
     }
     void configure(JSONObject g,JSONObject path){
         screen("旅程配置",s(path,"title"),()->goalDetail(g),false);
-        JSONObject p=o(g,"params");LinearLayout c=card();heading(c,"角色与过程参数");muted(c,DISCLAIMER);
+        JSONObject p=o(g,"params");LinearLayout c=card();heading(c,"角色与过程参数");
         EditText role=edit(c,"角色名称",s(p,"role"),"JULIA",false);EditText identity=edit(c,"角色身份（职业 / 关系 / 幻想 / 自定义）",s(p,"identity"),"虚构成年角色",false);
         Multi types=new Multi(c,"性爱类型（多选）",new String[]{"温柔","激烈","捆绑","支配"},a(p,"types"));
         Spinner foreplay=select(c,"前戏时长",new String[]{"短","中","长"},s(p,"foreplay"));
@@ -162,9 +159,7 @@ public class MainActivity extends Activity {
         LinkedHashMap<String,CheckBox> secondary=new LinkedHashMap<>();
         JSONArray goals=a(data,"goals");for(int i=0;i<goals.length();i++){JSONObject x=at(goals,i);if(!s(x,"id").equals(s(g,"id"))&&!x.optBoolean("achieved"))secondary.put(s(x,"id"),check(linked,s(x,"title"),false));}
         if(secondary.isEmpty())muted(linked,"还没有可关联的其他目标，可先创建目标。");
-        CheckBox consent=check(linked,"确认双方为虚构、自愿成年人，尊重边界并可随时停止",false);
         btn(linked,"保存配置并进入 AI 生成",true,()->perform(()->{
-            if(!consent.isChecked())throw new IllegalArgumentException("请先确认成年与同意声明");
             if(val(role).isEmpty()||val(identity).isEmpty())throw new IllegalArgumentException("请填写角色及身份");
             JSONArray selectedTypes=types.values();if(selectedTypes.length()==0)throw new IllegalArgumentException("请选择至少一种类型");
             int count=Integer.parseInt(val(positions));String custom=val(names);
@@ -196,7 +191,7 @@ public class MainActivity extends Activity {
         muted(panel,ProcessTemplate.HELP);
         EditText editor=edit(panel,"生成指令",template(),"请输入生成要求",true);
         editor.setMinLines(6);
-        muted(panel,"联网搜索、成年与同意要求、阶段数和 JSON 结构始终保留。请勿填写密钥。");
+        muted(panel,"可在旅程页预览自动附加的参数和输出格式。");
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("角色扮演过程提示词").setView(scroll).setNegativeButton("取消",null).create();
         btn(panel,"保存提示词",true,()->{
             if(val(editor).isEmpty()){editor.setError("请输入指令或恢复默认");return;}
@@ -204,7 +199,7 @@ public class MainActivity extends Activity {
             dialog.dismiss();toast("已保存，下次生成时生效");
         });
         if(session!=null)btn(panel,"用当前旅程预览 · 不发送",false,()->{
-            TextView preview=txt("系统指令\\n"+Ai.SYSTEM+"\\n\\n生成请求\\n"+ProcessTemplate.render(session,val(editor)),14,WHITE,false);
+            TextView preview=txt(ProcessTemplate.render(session,val(editor)),14,WHITE,false);
             preview.setPadding(dp(16),dp(12),dp(16),dp(12));preview.setTextIsSelectable(true);
             ScrollView view=new ScrollView(this);view.addView(preview);
             new AlertDialog.Builder(this).setTitle("本地预览").setView(view).setPositiveButton("返回编辑",null).show();
@@ -215,7 +210,7 @@ public class MainActivity extends Activity {
     void openSession(JSONObject x){
         String status=s(x,"status");if("completed".equals(status)){review(x);return;}if("active".equals(status)||"paused".equals(status)){execution(x);return;}
         screen(s(o(x,"path"),"title"),"主目标："+name(s(x,"primary")),this::sessions,false);
-        LinearLayout c=card();heading(c,"AI 生成与精准映射");muted(c,x.optBoolean("searchVerified")?"xAI · 已确认联网搜索":"生成使用 xAI 联网搜索，映射仅发送给 xAI");muted(c,DISCLAIMER);muted(c,"行动节奏 · "+Planning.loadRule(o(x,"params")));muted(c,"映射含独立 AI 复核。未通过时自动修订一次，每轮共 2–4 次 xAI 调用。");paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
+        LinearLayout c=card();heading(c,"AI 生成与精准映射");muted(c,x.optBoolean("searchVerified")?"xAI · 已确认联网搜索":"生成使用 xAI 联网搜索，映射仅发送给 xAI");muted(c,"行动节奏 · "+Planning.loadRule(o(x,"params")));muted(c,"一次生成映射并保存，可单独复核。");paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
         JSONArray stages=a(x,"process"),rows=a(x,"mapping");
         if(rows.length()==0)btn(c,"编辑并预览过程提示词",false,()->editTemplate(x));
         if(stages.length()==0){
@@ -223,46 +218,54 @@ public class MainActivity extends Activity {
             btn(c,"生成详细过程",true,()->runAi(Route.PROCESS,"生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));
         }else{
             for(int i=0;i<stages.length();i++){JSONObject stage=at(stages,i);LinearLayout sc=card();heading(sc,s(stage,"title"));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(i<rows.length())mappingCard(sc,at(rows,i));}
-            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：将过程全文、所选路径的现实行动以及关联目标一起提交给 AI，完成一对一映射。");btn(action,"AI 精准映射",true,()->mapWithReview(x,0,"",""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));}
-            else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"重新映射",false,()->mapWithReview(x,0,"",""));}
+            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：将过程全文、所选路径的现实行动以及关联目标一起提交给 AI，完成一对一映射。");btn(action,"AI 精准映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions").length()));put(x,"searchVerified",true);save();openSession(x);}));}
+            else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"单独复核映射",false,()->auditSaved(x,0));btn(action,"重新映射",false,()->mapNow(x,0,""));}
         }
     }
-    void mapWithReview(JSONObject x,int start,String feedback,String corrections){
-        JSONArray goals=linkedGoals(x);
-        String prompt=Planning.draft(x,goals,start,feedback)+corrections;
-        boolean retry=!corrections.isEmpty();
-        runAi(Route.MAPPING,retry?"按复核意见修订":"生成行动映射",prompt,r->{
+    void replaceSession(JSONObject x,JSONObject next){
+        JSONArray sessions=a(data,"sessions");
+        for(int k=0;k<sessions.length();k++){
+            if(at(sessions,k)!=x)continue;
+            try{sessions.put(k,next);save();}
+            catch(Exception e){
+                try{sessions.put(k,x);}catch(JSONException ignored){}
+                throw new IllegalStateException("无法保存旅程");
+            }
+            openSession(next);return;
+        }
+        throw new IllegalStateException("旅程已变动，请重新打开");
+    }
+    void mapNow(JSONObject x,int start,String feedback){
+        runAi(Route.MAPPING,"生成行动映射",Planning.draft(x,linkedGoals(x),start,feedback),r->{
             JSONArray rows=Planning.validate(r,x,start);
-            runAi(Route.MAPPING,"逐阶段复核对应关系与证据",Planning.audit(x,goals,start,feedback,rows),report->{
-                String issues=Planning.check(rows,report);
-                if(!issues.isEmpty()){
-                    if(retry)throw new IllegalArgumentException("修订后仍未通过复核，未替换原记录。\n"+issues);
-                    mapWithReview(x,start,feedback,"\n修订以下候选并返回完整剩余映射："+rows+"\n复核意见："+issues);
-                    return;
-                }
-                JSONObject next=copy(x);
-                put(next,"mapping",Planning.merged(x,start,rows));
-                if(feedback.isEmpty())put(next,"status","ready");
-                else {
-                    a(next,"adjustments").put(obj("cursor",start,"feedback",feedback,"previous",copy(a(x,"mapping")),"revised",rows,"time",System.currentTimeMillis()));
-                    next.remove("feedbackDraft");
-                }
-                JSONArray sessions=a(data,"sessions");
-                for(int k=0;k<sessions.length();k++){
-                    if(at(sessions,k)!=x)continue;
-                    try{sessions.put(k,next);save();}
-                    catch(Exception e){
-                        try{sessions.put(k,x);}catch(JSONException ignored){}
-                        throw new IllegalStateException("无法保存复核结果");
-                    }
-                    openSession(next);return;
-                }
-                throw new IllegalStateException("旅程已变动，请重新打开");
-            });
+            JSONObject next=copy(x);
+            put(next,"mapping",Planning.merged(x,start,rows));
+            if(feedback.isEmpty())put(next,"status","ready");
+            else {
+                a(next,"adjustments").put(obj("cursor",start,"feedback",feedback,"previous",copy(a(x,"mapping")),"revised",rows,"time",System.currentTimeMillis()));
+                next.remove("feedbackDraft");
+            }
+            replaceSession(x,next);
+        });
+    }
+    void auditSaved(JSONObject x,int start){
+        JSONArray remaining=arr(),rows=a(x,"mapping"),changes=a(x,"adjustments");
+        for(int i=start;i<rows.length();i++)remaining.put(copy(at(rows,i)));
+        String feedback=changes.length()==0?"":s(at(changes,changes.length()-1),"feedback");
+        runAi(Route.MAPPING,"可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
+            String issues=Planning.check(remaining,r);
+            JSONObject next=copy(x);
+            put(next,"mapping",Planning.merged(x,start,remaining));
+            replaceSession(x,next);
+            if(!issues.isEmpty())new AlertDialog.Builder(this).setTitle("复核建议").setMessage(issues)
+                .setNegativeButton("保留当前映射",null)
+                .setPositiveButton("按建议修订",(d,w)->mapNow(next,start,"复核建议："+issues)).show();
+            else toast("复核完成");
         });
     }
     void mappingCard(LinearLayout l,JSONObject row){
         if(row.has("pace")){label(l,"节奏与工作量");paragraph(l,s(row,"pace"));}
+        if(row.has("auditIssue"))paragraph(l,"复核建议 · "+s(row,"auditIssue"));
         if(row.has("auditBasis"))muted(l,"AI 复核依据 · "+s(row,"auditBasis"));
         if(row.has("fallback"))muted(l,"遇阻时 · "+s(row,"fallback"));
         label(l,"现实行动");paragraph(l,s(row,"instruction"));muted(l,"完成标准："+s(row,"evidence"));label(l,"对应理由");paragraph(l,s(row,"reason"));JSONArray sec=a(row,"secondary");for(int i=0;i<sec.length();i++){JSONObject x=at(sec,i);muted(l,"可共享 → "+name(s(x,"goalId"))+"："+s(x,"action")+"；"+s(x,"reason")+"；证据："+s(x,"evidence"));}}
@@ -270,19 +273,20 @@ public class MainActivity extends Activity {
         int i=x.optInt("cursor");JSONArray rows=a(x,"mapping");if(i>=rows.length()){review(x);return;}
         JSONObject row=at(rows,i),stage=at(a(x,"process"),i);
         screen("阶段 "+(i+1)+" / "+rows.length(),name(s(x,"primary"))+"  ·  "+state(x),this::sessions,false);
-        LinearLayout summary=card();heading(summary,s(o(x,"path"),"title"));progress(summary,sessionProgress(x));muted(summary,"每个阶段只有提交真实行动证据后才推进。");
+        LinearLayout summary=card();heading(summary,s(o(x,"path"),"title"));progress(summary,sessionProgress(x));muted(summary,"填写行动证据后可进入下一阶段。");
         if("paused".equals(s(x,"status"))){back=this::sessions;btn(summary,"继续执行",true,()->perform(()->activate(x)));return;}
-        LinearLayout c=card();label(c,"角色扮演过程（虚构）");heading(c,s(stage,"title"));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));mappingCard(c,row);
+        LinearLayout c=card();label(c,"角色扮演过程");heading(c,s(stage,"title"));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));mappingCard(c,row);
         LinearLayout actual=card();heading(actual,"实际完成确认");EditText note=edit(actual,"现实行动证据",s(x,"noteDraft"),s(row,"evidence")+"（记录做了什么、结果如何）",true);
         JSONArray sec=a(row,"secondary");LinkedHashMap<String,CheckBox> confirmations=new LinkedHashMap<>();
         for(int j=0;j<sec.length();j++){JSONObject link=at(sec,j);String gid=s(link,"goalId");confirmations.put(gid,check(actual,"同步到 "+name(gid)+" — "+s(link,"action")+"（若未达到标准请取消）",true));}
         if(sec.length()>0)muted(actual,"提交即确认勾选目标共用这条证据。未匹配的目标进度保持不变。");btn(actual,"确认本阶段实际完成",true,()->perform(()->{Set<String> checked=new HashSet<>();confirmations.forEach((k,cb)->{if(cb.isChecked())checked.add(k);});Domain.completeStage(data,x,val(note),checked);x.remove("noteDraft");x.remove("feedbackDraft");save();openSession(x);}));
         LinearLayout feedback=card();heading(feedback,"实时反馈 · 动态调整");EditText feed=edit(feedback,"遇到了什么阻力？",s(x,"feedbackDraft"), "例如：当前疲惫，行动需要拆小，或环境有变化",true);
-        btn(feedback,"AI 调整并复核（2–4 次调用）",false,()->{
+        btn(feedback,"AI 调整未完成阶段",false,()->{
             String value=val(feed);if(value.isEmpty()){toast("请先填写反馈");return;}
-            perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",value);save();mapWithReview(x,i,value,"");});
+            perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",value);save();mapNow(x,i,value);});
         });
         if(a(x,"links").length()>0){LinearLayout lc=card();heading(lc,"次要目标进度");for(int j=0;j<a(x,"links").length();j++){JSONObject g=goalBy(a(x,"links").optString(j));if(g!=null){muted(lc,s(g,"title")+" · "+Domain.progress(g)+"%");progress(lc,Domain.progress(g));}}}
+        btn(feedback,"单独复核剩余映射",false,()->perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",val(feed));save();auditSaved(x,i);}));
         back=()->perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",val(feed));put(x,"status","paused");save();sessions();});
         btn(body,"保存草稿并暂停 / 切换目标",false,back);
     }
@@ -387,17 +391,75 @@ public class MainActivity extends Activity {
     String address(Route route){return route.xai()?Route.GROK:route==Route.AZURE?store.prefs.getString("azureendpoint",""):store.endpoint();}
     interface Source {List<Catalog.Entry> load() throws Exception;}
     interface Pick {void accept(Catalog.Entry entry);}
-    void browseModels(String title,Source source,Pick pick){
-        if(busy)return;
-        ProgressDialog wait=ProgressDialog.show(this,title,"正在读取模型列表…",true,false);
-        busy=true;
-        worker.submit(()->{
-            try{
-                List<Catalog.Entry> list=source.load();
-                if(list.isEmpty())throw new IOException("没有返回可用项目，请检查资源范围与读取权限");
-                runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed())return;
-                    busy=false;wait.dismiss();
+    final ExecutorService catalogs=Executors.newFixedThreadPool(3);
+    final class ModelMenu {
+        final Route route;
+        final Pick pick;
+        final TextView state;
+        final Button select;
+        final EditText model;
+        final LinearLayout owner;
+        List<Catalog.Entry> items=new ArrayList<>();
+        int revision;
+        String title;
+        ModelMenu(LinearLayout card,Route route,EditText model,Pick pick){
+            this.route=route;this.pick=pick;this.model=model;owner=root;
+            state=txt("",13,MUTED,false);
+            select=button("选择模型与版本",false,()->showPicker(title,items,e->{
+                pick.accept(e);
+                state.setText("已选择 "+e.label);
+            }));
+            add(card,state,6);add(card,select,8);
+            clear();
+        }
+        void clear(){
+            revision++;items=new ArrayList<>();select.setEnabled(false);select.setVisibility(View.GONE);
+            state.setText("保存密钥后自动加载模型，也可直接填写模型名称。");
+        }
+        void refresh(boolean open){
+            String addr=address(route);
+            if(!store.prefs.contains(route.slot()+"key")){clear();return;}
+            String encrypted=store.prefs.getString(route.slot()+"key","");
+            load(route==Route.AZURE?"Azure 可用目录":route.xai()?"xAI 模型与版本":"兼容模型",()->{
+                String secret=store.getKey(route.slot());
+                if(!encrypted.equals(store.prefs.getString(route.slot()+"key",""))||!addr.equals(address(route)))
+                    throw new IOException("配置已变动，请刷新");
+                return route.xai()?Catalog.xai(secret):Catalog.models(Catalog.directory(addr,route==Route.AZURE),secret,false,"");
+            },open);
+        }
+        void load(String heading,Source source,boolean open){
+            clear();
+            int ticket=revision;
+            title=heading;
+            state.setText("正在加载 "+heading+"…");
+            catalogs.submit(()->{
+                try{
+                    List<Catalog.Entry> list=source.load();
+                    if(list.isEmpty())throw new IOException("当前凭据未返回模型，请检查读取权限");
+                    runOnUiThread(()->{
+                        if(ticket!=revision||owner!=root||isFinishing()||isDestroyed())return;
+                        items=list;
+                        int count=0;String selected="",notice="";
+                        for(Catalog.Entry entry:list){
+                            if(entry.id.isEmpty()){notice=entry.label;continue;}
+                            count++;
+                            if(entry.id.equals(val(model)))selected=entry.label;
+                        }
+                        state.setText(heading+" · "+count+" 项"+(selected.isEmpty()?"":"\n当前 "+selected)+(notice.isEmpty()?"":"\n"+notice));
+                        select.setText("更换模型或版本（"+count+"）");
+                        select.setVisibility(View.VISIBLE);select.setEnabled(count>0);
+                        if(open&&count>0&&!busy)select.performClick();
+                    });
+                }catch(Exception e){
+                    runOnUiThread(()->{
+                        if(ticket==revision&&owner==root&&!isDestroyed())
+                            state.setText(heading+"加载失败 · "+e.getMessage()+"。可刷新或手动输入。");
+                    });
+                }
+            });
+        }
+    }
+    void showPicker(String title,List<Catalog.Entry> list,Pick pick){
                     LinearLayout panel=vertical();panel.setPadding(dp(16),dp(8),dp(16),dp(4));
                     EditText query=edit(panel,"搜索模型或部署名称","","输入关键词",false);
                     ListView results=new ListView(this);
@@ -421,13 +483,10 @@ public class MainActivity extends Activity {
                     results.setOnItemClickListener((p,v,i,id)->{
                         Catalog.Entry entry=visible.get(i);
                         if(entry.id.isEmpty())return;
-                        picker.dismiss();perform(()->{pick.accept(entry);toast("已填入，确认后请保存配置");});
+                        picker.dismiss();perform(()->pick.accept(entry));
                     });
-                });
-            }catch(Exception e){runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;wait.dismiss();err(e);});}
-        });
     }
-    void armDialog(EditText url,EditText key,Pick pick){
+    void armDialog(ModelMenu menu){
         LinearLayout panel=vertical();panel.setPadding(dp(20),dp(10),dp(20),dp(4));
         muted(panel,"仅用于读取 Azure 公有云实际部署。留空资源 ID 将遍历此令牌可读取的订阅与资源。令牌仅本次使用，不保存。");
         EditText rid=edit(panel,"资源 ID（可选）","","/subscriptions/…/accounts/…",false);
@@ -441,34 +500,40 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("读取 Azure 部署").setView(scroll).setNegativeButton("取消",null)
             .setPositiveButton("读取",(d,w)->{
                 String token=val(auth).replaceFirst("(?i)^Bearer +",""),id=val(rid);auth.setText("");
-                browseModels("Azure 实际部署",()->Catalog.deployments(id,token),pick);
+                menu.load("Azure 实际部署",()->Catalog.deployments(id,token),true);
             }).show();
     }
     void profile(Route route,String title){
         String slot=route.slot();
         LinearLayout c=card();heading(c,title);
         boolean azure=route==Route.AZURE;
-        if(route.xai())muted(c,"固定接口 "+Route.GROK+"。生成和重生成必须完成网页搜索，可能产生额外费用。全文映射与动态调整也只走 xAI，不启用搜索。");
+        if(route.xai())muted(c,"生成使用联网搜索。映射和反馈只使用 xAI。");
         EditText url=route.xai()?null:edit(c,azure?"Azure 资源地址":"Chat Completions 完整地址",address(route),azure?"https://资源名.openai.azure.com":"https://…/v1/chat/completions",false);
-        EditText model=edit(c,azure?"部署名称":"模型 ID",modelFor(route),"填写实际可用名称",false);
+        EditText model=edit(c,azure?"部署名称":"模型 ID",modelFor(route),"可先保存密钥再选择",false);
         EditText key=edit(c,"API Key","",store.prefs.contains(slot+"key")?"已保存，留空保留":"请填写密钥",false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        if(route.xai()){
-            muted(c,"可按当前密钥读取模型。过程生成需要支持 Responses 和网页搜索的文本模型。");
-            btn(c,"读取并选择 xAI 模型",false,()->{
-                String typed=val(key);
-                browseModels("xAI · 密钥可见模型",()->Catalog.models(Catalog.XAI,typed.isEmpty()?store.getKey("xai"):typed,false,""),e->model.setText(e.id));
-            });
-        }
+        model.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        ModelMenu menu=new ModelMenu(c,route,model,e->{
+            model.setText(e.id);
+            if(val(key).isEmpty()&&(url==null||val(url).equals(address(route)))){
+                store.prefs.edit().putString(slot+"model",e.id).apply();
+                toast("已切换至 "+e.id);
+            }else toast("已填入，请保存修改后的配置");
+        });
+        menu.refresh(false);
+        btn(c,"刷新已保存账户的模型",false,()->menu.refresh(true));
         CheckBox consent=check(c,route.xai()?"允许发送角色配置、所选路径、关联目标、过程全文与反馈给 xAI，并使用联网搜索":"允许发送目标、行动证据、所选历史摘要和复盘内容给此服务",store.prefs.getBoolean(slot+"aiConsent",false));
-        btn(c,route.xai()?"保存 xAI 配置":"保存并用于路径推理与复盘",true,()->perform(()->{
+        btn(c,route.xai()?"保存 xAI 并加载模型":"保存兼容配置并加载模型",true,()->perform(()->{
             String endpoint=route.endpoint(url==null?"":val(url));
-            if(val(model).isEmpty())throw new IllegalArgumentException("请填写模型或部署名");
             if(!endpoint.equals(address(route))&&val(key).isEmpty()&&store.prefs.contains(slot+"key"))throw new IllegalArgumentException("修改地址后请重新输入对应密钥");
-            try{if(!val(key).isEmpty())store.setKey(slot,val(key));}catch(Exception e){throw new IllegalStateException("密钥保存失败");}
+            if(val(key).isEmpty()&&!store.prefs.contains(slot+"key"))throw new IllegalArgumentException("请填写 API Key");
             SharedPreferences.Editor prefs=store.prefs.edit().putString(slot+"model",val(model)).putBoolean(slot+"aiConsent",consent.isChecked());
-            if(!route.xai())prefs.putString(slot+"endpoint",endpoint).putBoolean("useAzure",azure);
-            prefs.apply();toast("已保存");settings();
+            if(!route.xai())prefs.putString(slot+"endpoint",endpoint).putBoolean("useAzure",false);
+            try{if(!val(key).isEmpty())store.encrypt(prefs,slot,val(key));}catch(Exception e){throw new IllegalStateException("密钥保存失败");}
+            if(!prefs.commit())throw new IllegalStateException("保存配置失败");
+            key.setText("");key.setHint("密钥已保存，留空沿用");
+            if(!route.xai())settingsStatus.setText("路径与复盘当前使用兼容接口");
+            toast("已保存，正在加载模型");menu.refresh(true);
         }));
         btn(c,route.xai()?"测试已保存的 xAI 联网搜索":"测试已保存的连接",false,()->runAi(route,"测试连接",(route.xai()?"用 web_search 搜索 Android 官网。":"")+"仅返回 JSON {\"ok\":true}",r->{if(!r.optBoolean("ok"))throw new IllegalArgumentException("响应格式不符");toast(route.xai()?"xAI 已完成联网搜索":"连接成功");}));
         btn(c,"清除此密钥",false,()->new AlertDialog.Builder(this).setTitle("清除此服务的密钥？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{try{store.setKey(slot,"");settings();}catch(Exception e){err(e);}}).show());
@@ -481,11 +546,12 @@ public class MainActivity extends Activity {
         muted(c,"完整接口地址选自动识别。只有资源根地址时，请按部署选择接口。Claude 请使用 services.ai.azure.com 的资源并选 Claude。测试只请求简短回复，可能产生少量费用。");
         EditText url=edit(c,"资源地址或完整接口地址",address(Route.AZURE),"https://资源名.openai.azure.com",false);
         url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        EditText model=edit(c,"部署名称",modelFor(Route.AZURE),"Azure 中实际创建的部署名称",false);
+        EditText model=edit(c,"部署名称",modelFor(Route.AZURE),"可先保存密钥再选择",false);
         model.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText key=edit(c,"Azure API Key","",store.prefs.contains("azurekey")?"密钥已保存，留空沿用":"请填写 Azure 密钥",false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         muted(c,"管理令牌可查看真实部署。资源密钥只查询模型目录，目录 ID 可能与部署名不同。");
+        TextView status=txt("",14,MUTED,false);
         Pick choose=e->{
             String target=e.resource;
             if(!target.isEmpty()){
@@ -497,32 +563,44 @@ public class MainActivity extends Activity {
             }
             model.setText(e.id);
             String family=(e.model+" "+e.id).toLowerCase(Locale.ROOT);
-            if(family.contains("claude"))protocol.setSelection(1);
+            if(family.contains("claude")){
+                url.setText(Catalog.origin(val(url)));protocol.setSelection(1);
+            }else if(protocol.getSelectedItemPosition()==1||val(url).contains("/anthropic/")){
+                url.setText(Catalog.origin(val(url)));protocol.setSelection(0);
+            }
+            String saved=address(Route.AZURE);
+            if(!saved.isEmpty()&&store.prefs.contains("azurekey")&&val(key).isEmpty()
+                    &&Catalog.origin(saved).equalsIgnoreCase(Catalog.origin(val(url)))){
+                AzureConfig selected=new AzureConfig(AzureWire.select(val(url),protocol.getSelectedItemPosition()),e.id);
+                store.prefs.edit().putString("azuremodel",selected.model).putString("azureendpoint",selected.endpoint).apply();
+                url.setText(selected.endpoint);protocol.setSelection(0);
+                status.setText("已保存 Azure 选择 · "+selected.model);
+                toast("已切换 Azure 模型");
+            }else toast("请核对新资源的密钥并保存配置");
         };
-        btn(c,"查看 Azure 账户实际部署",false,()->armDialog(url,key,choose));
-        btn(c,"用 API Key 查询可用模型目录",false,()->perform(()->{
-            String origin=Catalog.origin(val(url)),typed=val(key);
-            if(typed.isEmpty()&&(address(Route.AZURE).isEmpty()||!origin.equalsIgnoreCase(Catalog.origin(address(Route.AZURE)))))
-                throw new IllegalArgumentException("请填写此资源的密钥");
-            browseModels("可用模型 · 非部署清单",()->Catalog.models(origin+"/openai/v1/models",typed.isEmpty()?store.getKey("azure"):typed,false,""),choose);
-        }));
+        ModelMenu menu=new ModelMenu(c,Route.AZURE,model,choose);
+        menu.refresh(false);
+        btn(c,"刷新已保存资源的模型目录",false,()->menu.refresh(true));
+        btn(c,"查看 Azure 账户实际部署与版本",false,()->armDialog(menu));
+        EditText arm=edit(c,"管理访问令牌（可选，仅本次）","","填写后保存时自动加载实际部署",false);
+        arm.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        arm.setSaveEnabled(false);
         CheckBox consent=check(c,"允许将目标、证据和所选复盘摘要发给此 Azure 服务",store.prefs.getBoolean("azureaiConsent",false));
-        TextView status=txt("",14,MUTED,false);
-        btn(c,"保存并启用 Azure",true,()->azureAction(protocol,url,model,key,consent,status,false));
-        btn(c,"测试当前填写的 Azure 配置",false,()->azureAction(protocol,url,model,key,consent,status,true));
+        btn(c,"保存并启用 Azure",true,()->azureAction(menu,arm,protocol,url,model,key,consent,status,false));
+        btn(c,"测试当前填写的 Azure 配置",false,()->azureAction(menu,arm,protocol,url,model,key,consent,status,true));
         add(c,status,10);
         btn(c,"清除 Azure 密钥",false,()->new AlertDialog.Builder(this).setTitle("清除 Azure 密钥？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{
-            try{store.setKey("azure","");key.setText("");key.setHint("请填写 Azure 密钥");status.setText("已清除 Azure 密钥");}
+            try{store.setKey("azure","");menu.clear();key.setText("");key.setHint("请填写 Azure 密钥");status.setText("已清除 Azure 密钥");}
             catch(Exception e){status.setText("密钥清除失败");}
         }).show());
     }
-    void azureAction(Spinner protocol,EditText url,EditText model,EditText key,CheckBox consent,TextView status,boolean probe){
+    void azureAction(ModelMenu menu,EditText arm,Spinner protocol,EditText url,EditText model,EditText key,CheckBox consent,TextView status,boolean probe){
         status.setTextColor(GOLD);
         try{
             AzureConfig config=new AzureConfig(AzureWire.select(val(url),protocol.getSelectedItemPosition()),val(model));
-            if(config.model.isEmpty())throw new IllegalArgumentException("请填写 Azure 部署名称");
+            if(probe&&config.model.isEmpty())throw new IllegalArgumentException("请填写 Azure 部署名称");
             String typed=val(key);
-            if(typed.isEmpty()&&store.prefs.contains("azurekey")&&!config.endpoint.equals(address(Route.AZURE)))
+            if(typed.isEmpty()&&store.prefs.contains("azurekey")&&!Catalog.origin(config.endpoint).equalsIgnoreCase(Catalog.origin(address(Route.AZURE))))
                 throw new IllegalArgumentException("接口已改变，请重新输入此资源对应的密钥");
             String secret=typed.isEmpty()?store.getKey("azure"):typed;
             if(secret.isEmpty())throw new IllegalArgumentException("请填写 Azure API Key");
@@ -535,8 +613,12 @@ public class MainActivity extends Activity {
                 url.setText(config.endpoint);protocol.setSelection(0);model.setText(config.model);key.setText("");key.setHint("密钥已保存，留空沿用");
                 settingsStatus.setText("路径与复盘当前使用 Azure");
                 status.setTextColor(GREEN);
-                status.setText("已保存并启用 "+config.model+(consent.isChecked()?"":"。业务数据发送尚未授权，勾选后请再保存。"));
-                toast("Azure 配置已保存");return;
+                status.setText((config.model.isEmpty()?"密钥已保存，请选择部署":"已保存并启用 "+config.model)+(consent.isChecked()?"":"。业务数据发送尚未授权，勾选后请再保存。"));
+                toast("Azure 配置已保存");
+                String token=val(arm).replaceFirst("(?i)^Bearer +","");arm.setText("");
+                if(token.isEmpty())menu.refresh(true);
+                else menu.load("Azure 实际部署",()->Catalog.deployments("",token),true);
+                return;
             }
             status.setText("正在测试 "+config.model);
             busy=true;
@@ -568,9 +650,9 @@ public class MainActivity extends Activity {
         azureProfile();
         profile(Route.PROCESS,"xAI · 角色过程与映射");
         profile(Route.GENERAL,"其他兼容接口");
-        LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,DISCLAIMER);muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
+        LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.5");
+        muted(privacy,"DesirePath V2.6.6");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){

@@ -49,22 +49,45 @@ final class Planning {
         return rule;
     }
     static String draft(JSONObject x,JSONArray goals,int start,String feedback){
-        return Ai.mappingPrompt(x,goals,start,feedback)+"\n任务要求："+loadRule(o(x,"params"))+
-            "。每个映射行另加非空字符串 pace（具体工作量和节奏）、fallback（遇阻后的最小行动）。逐个检查关联目标，仅当同一证据足以满足对应行动时才添加共享项。"+
-            "原映射："+a(x,"mapping")+"。反馈时保持已完成阶段，具体修改未完成行动。";
+        return Ai.mappingPrompt(x,goals,start,feedback);
     }
     static JSONArray validate(JSONObject result,JSONObject x,int start){
+        JSONArray supplied=a(result,"mapping");
+        if(supplied.length()>0){
+            Map<String,JSONObject> byId=new HashMap<>();
+            for(int i=0;i<supplied.length();i++){
+                JSONObject row=at(supplied,i);
+                if(byId.put(req(row,"stageId"),row)!=null)throw new IllegalArgumentException("映射阶段重复");
+            }
+            JSONArray ordered=arr();
+            for(int i=start;i<a(x,"process").length();i++){
+                JSONObject row=byId.remove(s(at(a(x,"process"),i),"id"));
+                if(row==null)throw new IllegalArgumentException("映射缺少阶段 "+(i+1));
+                ordered.put(row);
+            }
+            if(!byId.isEmpty())throw new IllegalArgumentException("存在未知映射阶段");
+            result=obj("mapping",ordered);
+        }
         JSONArray rows=Domain.validateMapping(result,x,start);
         for(int i=0;i<rows.length();i++){
             JSONObject row=at(rows,i);
-            req(row,"pace");req(row,"fallback");
+            row.remove("auditBasis");row.remove("auditIssue");
+            if(s(row,"pace").trim().isEmpty())row.remove("pace");
+            if(s(row,"fallback").trim().isEmpty())row.remove("fallback");
         }
         return rows;
     }
     static String audit(JSONObject x,JSONArray goals,int start,String feedback,JSONArray candidate){
-        return draft(x,goals,start,feedback)+"\n本次任务改为审核以下候选映射："+candidate+
-            "。逐阶段检查过程机制与行动是否相符、是否保留目标和原行动、证据是否可见、共享是否成立、反馈与节奏是否落实。只有全部成立才通过。只返回 JSON "+
-            "{\"checks\":[{\"stageId\":\"S1\",\"pass\":true,\"basis\":\"具体对应依据，或指出问题和改法\"}]}，按候选顺序逐项返回。";
+        JSONArray pairs=arr();
+        for(int i=0;i<candidate.length();i++){
+            JSONObject stage=at(a(x,"process"),i+start),row=copy(at(candidate,i));
+            row.remove("auditBasis");row.remove("auditIssue");
+            pairs.put(obj("stageId",s(stage,"id"),"mechanism",s(stage,"mechanism"),
+                "action",at(a(o(x,"path"),"actions"),i+start),"mapping",row));
+        }
+        return "复核下列对应关系的机制、原行动、可观察证据和共享目标，按顺序返回 JSON "+
+            "{\"checks\":[{\"stageId\":\"原编号\",\"pass\":true,\"basis\":\"简短依据或具体改法\"}]}。"+
+            "主目标："+s(x,"primary")+" 目标："+goals+" 反馈："+feedback+" 对应关系："+pairs;
     }
     static String check(JSONArray rows,JSONObject report){
         JSONArray checks=a(report,"checks");bounded(checks,rows.length(),rows.length(),"复核项");
@@ -74,6 +97,8 @@ final class Planning {
             if(!req(row,"stageId").equals(req(item,"stageId"))||!(item.opt("pass") instanceof Boolean))
                 throw new IllegalArgumentException("复核顺序或结论格式错误");
             String basis=req(item,"basis");
+            row.remove("auditBasis");row.remove("auditIssue");
+            if(!item.optBoolean("pass"))put(row,"auditIssue",basis);
             if(!item.optBoolean("pass"))issues.append(s(item,"stageId")).append(" ").append(basis).append("\n");
             else put(row,"auditBasis",basis);
         }

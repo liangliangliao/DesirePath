@@ -19,6 +19,7 @@ enum Route {
     }
     JSONObject payload(String model,String prompt){
         JSONArray messages=arr(obj("role","system","content",Ai.SYSTEM),obj("role","user","content",prompt));
+        if(this==PROCESS)messages=arr(obj("role","user","content",prompt));
         if(!xai())return obj("model",model,"messages",messages);
         JSONObject body=obj("model",model,"store",false,"input",messages);
         if(this==PROCESS){

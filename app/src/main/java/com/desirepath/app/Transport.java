@@ -70,7 +70,13 @@ final class Transport {
                 case "response.web_search_call.completed":
                     items.put(obj("type","web_search_call","status","completed"));break;
                 case "error":case "response.failed":case "response.incomplete":
-                    throw new IOException("xAI 未完成生成，请检查模型、联网权限和输出限制");
+                    JSONObject response=o(event,"response");
+                    String reason=s(o(response,"incomplete_details"),"reason");
+                    if(reason.isEmpty())reason=s(o(response,"error"),"code");
+                    if(reason.isEmpty())reason=s(o(event,"error"),"code");
+                    if(reason.isEmpty())reason=s(event,"code");
+                    if(!reason.matches("[a-zA-Z0-9_.-]{1,80}"))reason=s(event,"type");
+                    throw new IOException("xAI 未完整返回 · "+reason);
                 case "response.completed":
                     JSONObject result=o(event,"response");
                     if(!"completed".equals(s(result,"status")))throw new EOFException();
