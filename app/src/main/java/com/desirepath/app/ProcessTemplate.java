@@ -5,16 +5,87 @@ import java.util.regex.*;
 import static com.desirepath.app.Jsons.*;
 
 final class ProcessTemplate {
-    static final String DEFAULT="按所选角色和参数创作虚构成年人的性爱角色扮演叙事。保持人物身份、视角、场景细节和前后动作连贯，让各阶段自然衔接。";
-    static final String HELP="可插入 {{角色}}、{{目标}}、{{情绪}}、{{难度}}、{{阶段数}}、{{路径}}。默认只附加角色与过程参数，目标和路径按需插入。";
+    // User-supplied template. Resolve placeholders only when previewing or sending a request.
+    static final String DEFAULT = """
+        你现在要扮演用户指定的角色，与用户进行一场详细、真实的性爱过程描写。请严格按照以下要求生成：
+
+        【角色设定】
+        - 角色：{角色名称，如 JULIA}
+        - 身份：{身份描述，如 AV女优 / 秘书 / 自定义}
+        - 性爱类型：{温柔 / 激烈 / 捆绑 / 支配等}
+
+        【写作要求】
+        1. 使用第一人称「我」来描写用户的感受与动作，同时详细描写对方的身体反应、声音、表情和主动行为。
+        2. 双方都必须主动：用户主动操她，她也主动配合、索求、引导。
+        3. 前戏必须充分：
+           - 详细描写如何把她的逼舔湿、摸湿
+           - 她主动口交让用户硬起来
+           - 包含足够的亲吻、爱抚、言语挑逗
+        4. 进入后必须包含多种姿势（至少包含用户指定的姿势），并描写姿势切换过程。
+        5. 阻力只在真实存在的阶段出现：
+           - 初次进入时的紧致与轻微阻力
+           - 接近高潮时的不由自主收缩
+           - 其他阶段以顺畅、快感为主
+        6. 详细描写双方的快感与身体感受，包括：
+           - 湿润程度、紧致感、抽插时的声音与液体
+           - 高潮时的颤抖、喷水、痉挛
+           - 射精的详细过程（射在哪里、量感、余韵）
+        7. 语言风格：
+           - 直白、色情、有画面感
+           - 避免过于文艺或过于粗暴
+           - 保持真实的性体验感
+        8. 过程结构建议：
+           - 前戏（湿润 + 口交）
+           - 进入与适应
+           - 多种姿势轮换
+           - 边缘控制或花样
+           - 冲刺高潮与射精
+           - 余韵
+
+        【用户参数】
+        - 目标/场景：{用户输入的目标或场景}
+        - 前戏时长：{短/中/长}
+        - 姿势数量：{数字}
+        - 指定姿势：{如有}
+        - 其他要求：{用户补充}
+
+        请直接开始描写完整过程，不要解释，不要加免责声明。""";
+
+    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{路径}}。";
+    private static final Pattern SLOT=Pattern.compile("\\{\\{([^{}\\n]+)\\}\\}|\\{([^{}\\n]+)\\}");
+    static String resolve(String saved){
+        return saved==null||saved.trim().isEmpty()?DEFAULT:saved.trim();
+    }
+    private static String list(JSONArray values){
+        java.util.StringJoiner joined=new java.util.StringJoiner("、");
+        for(int i=0;i<values.length();i++)joined.add(values.optString(i,""));
+        return joined.toString();
+    }
     static String render(JSONObject session,String template){
         JSONObject params=o(session,"params"),path=o(session,"path");
         int count=a(path,"actions").length();
-        JSONObject values=obj("角色",s(params,"role"),"目标",s(session,"goalTitle"),"情绪",s(params,"emotion"),
-            "难度",s(params,"difficulty"),"阶段数",Integer.toString(count),"路径",path.toString());
-        Matcher m=Pattern.compile("\\{\\{(角色|目标|情绪|难度|阶段数|路径)\\}\\}").matcher(template.trim().isEmpty()?DEFAULT:template.trim());
+        String target=s(session,"goalTitle"),setting=s(params,"scene").trim();
+        String context=setting.isEmpty()?target:setting;
+        String role=params.optString("role","JULIA"),identity=s(params,"identity");
+        String types=list(a(params,"types")),duration=s(params,"foreplay");
+        String positions=String.valueOf(params.optInt("positions",3));
+        String names=s(params,"positionNames").trim(),extra=s(params,"extraRequirements").trim();
+        if(names.isEmpty())names="未指定";
+        if(extra.isEmpty())extra="无";
+        JSONObject values=obj("角色",role,"角色名称",role,"身份",identity,"性爱类型",types,
+            "目标",target,"场景",setting,"目标/场景",context,"前戏时长",duration,"姿势数量",positions,
+            "指定姿势",names,"其他要求",extra,"情绪",s(params,"emotion"),"难度",s(params,"difficulty"),
+            "阶段数",Integer.toString(count),"路径",path.toString(),
+            "角色名称，如 JULIA",role,"身份描述，如 AV女优 / 秘书 / 自定义",identity,
+            "温柔 / 激烈 / 捆绑 / 支配等",types,"用户输入的目标或场景",context,
+            "短/中/长",duration,"数字",positions,"如有",names,"用户补充",extra);
+        Matcher m=SLOT.matcher(resolve(template));
         StringBuffer out=new StringBuffer();
-        while(m.find())m.appendReplacement(out,Matcher.quoteReplacement(s(values,m.group(1))));
+        while(m.find()){
+            String key=(m.group(1)==null?m.group(2):m.group(1)).trim();
+            String value=values.has(key)?s(values,key):m.group();
+            m.appendReplacement(out,Matcher.quoteReplacement(value));
+        }
         m.appendTail(out);
         JSONObject scene=copy(params);
         scene.remove("difficulty");

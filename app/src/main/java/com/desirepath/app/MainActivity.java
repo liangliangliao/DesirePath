@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
         screen("旅程配置",s(path,"title"),()->goalDetail(g),false);
         JSONObject p=o(g,"params");LinearLayout c=card();heading(c,"角色与过程参数");
         EditText role=edit(c,"角色名称",s(p,"role"),"JULIA",false);EditText identity=edit(c,"角色身份（职业 / 关系 / 幻想 / 自定义）",s(p,"identity"),"虚构成年角色",false);
+        EditText context=edit(c,"目标 / 场景（可选）",s(p,"scene"),"留空使用当前目标："+s(g,"title"),true);
         Multi types=new Multi(c,"性爱类型（多选）",new String[]{"温柔","激烈","捆绑","支配"},a(p,"types"));
         Spinner foreplay=select(c,"前戏时长",new String[]{"短","中","长"},s(p,"foreplay"));
         String[] numbers={"1","2","3","4","5","6","7","8","9","10"};
@@ -155,6 +156,7 @@ public class MainActivity extends Activity {
         Spinner resistance=select(c,"阻力强度",new String[]{"低","中","高"},s(p,"resistance"));
         Spinner difficulty=select(c,"挑战难度",new String[]{"普通","挑战","极限"},s(p,"difficulty"));
         Spinner emotion=select(c,"当前情绪 / 状态",new String[]{"未选择","疲惫","兴奋","焦虑","平静","抵触","低落","专注"},s(p,"emotion"));
+        EditText extra=edit(c,"其他要求（可选）",s(p,"extraRequirements"),"填写本次旅程的补充要求",true);
         LinearLayout linked=card();heading(linked,"关联其他目标");muted(linked,"主目标："+s(g,"title")+"。只有实际共享行动才推进次要目标。");
         LinkedHashMap<String,CheckBox> secondary=new LinkedHashMap<>();
         JSONArray goals=a(data,"goals");for(int i=0;i<goals.length();i++){JSONObject x=at(goals,i);if(!s(x,"id").equals(s(g,"id"))&&!x.optBoolean("achieved"))secondary.put(s(x,"id"),check(linked,s(x,"title"),false));}
@@ -164,7 +166,7 @@ public class MainActivity extends Activity {
             JSONArray selectedTypes=types.values();if(selectedTypes.length()==0)throw new IllegalArgumentException("请选择至少一种类型");
             int count=Integer.parseInt(val(positions));String custom=val(names);
             if(!custom.isEmpty()&&custom.split("[、,，\n]+").length>count)throw new IllegalArgumentException("自定义名称数量不能超过所选姿势数量");
-            JSONObject config=obj("role",val(role),"identity",val(identity),"types",selectedTypes,"foreplay",val(foreplay),"positions",count,"positionNames",custom,"variety",variety.values(),"initiative",val(initiative),"resistance",val(resistance),"difficulty",val(difficulty),"emotion",val(emotion));
+            JSONObject config=obj("scene",val(context),"extraRequirements",val(extra),"role",val(role),"identity",val(identity),"types",selectedTypes,"foreplay",val(foreplay),"positions",count,"positionNames",custom,"variety",variety.values(),"initiative",val(initiative),"resistance",val(resistance),"difficulty",val(difficulty),"emotion",val(emotion));
             JSONArray ids=arr();secondary.forEach((id,cb)->{if(cb.isChecked())ids.put(id);});
             JSONObject sess=Domain.session(g,path,config,ids);put(g,"params",copy(config));put(g,"recentPath",s(path,"title"));a(data,"sessions").put(sess);save();openSession(sess);
         }));
@@ -182,7 +184,7 @@ public class MainActivity extends Activity {
         return output;
     }
     void activate(JSONObject x){JSONArray all=a(data,"sessions");for(int i=0;i<all.length();i++){JSONObject other=at(all,i);if(other!=x&&"active".equals(s(other,"status")))put(other,"status","paused");}put(x,"status","active");save();openSession(x);}
-    String template(){return store.prefs.getString("processTemplate",ProcessTemplate.DEFAULT);}
+    String template(){return ProcessTemplate.resolve(store.prefs.getString("processTemplate",null));}
     String renderProcess(JSONObject x){return ProcessTemplate.render(x,template());}
     void editTemplate(JSONObject session){
         LinearLayout panel=vertical();panel.setPadding(dp(20),dp(10),dp(20),dp(10));
@@ -195,7 +197,10 @@ public class MainActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("角色扮演过程提示词").setView(scroll).setNegativeButton("取消",null).create();
         btn(panel,"保存提示词",true,()->{
             if(val(editor).isEmpty()){editor.setError("请输入指令或恢复默认");return;}
-            if(!store.prefs.edit().putString("processTemplate",val(editor)).commit()){toast("保存失败，请检查存储空间");return;}
+            SharedPreferences.Editor prefs=store.prefs.edit();
+            if(val(editor).equals(ProcessTemplate.DEFAULT))prefs.remove("processTemplate");
+            else prefs.putString("processTemplate",val(editor));
+            if(!prefs.commit()){toast("保存失败，请检查存储空间");return;}
             dialog.dismiss();toast("已保存，下次生成时生效");
         });
         if(session!=null)btn(panel,"用当前旅程预览 · 不发送",false,()->{
@@ -204,7 +209,11 @@ public class MainActivity extends Activity {
             ScrollView view=new ScrollView(this);view.addView(preview);
             new AlertDialog.Builder(this).setTitle("本地预览").setView(view).setPositiveButton("返回编辑",null).show();
         });
-        btn(panel,"填入默认提示词",false,()->editor.setText(ProcessTemplate.DEFAULT));
+        btn(panel,"填入默认提示词（保存后生效）",false,()->{
+            editor.setText(ProcessTemplate.DEFAULT);
+            editor.setSelection(0);
+            scroll.post(()->scroll.scrollTo(0,0));
+        });
         dialog.show();
     }
     void openSession(JSONObject x){
@@ -652,7 +661,7 @@ public class MainActivity extends Activity {
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.6");
+        muted(privacy,"DesirePath V2.6.7");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){

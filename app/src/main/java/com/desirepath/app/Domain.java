@@ -6,7 +6,7 @@ import static com.desirepath.app.Jsons.*;
 
 final class Domain {
     static JSONObject defaultParams(){
-        return obj("role","JULIA","identity","虚构成年角色","types",arr("温柔"),"foreplay","中","positions",3,"positionNames","","variety",arr(),"initiative","均衡","resistance","中","difficulty","普通","emotion","未选择");
+        return obj("scene","","extraRequirements","","role","JULIA","identity","虚构成年角色","types",arr("温柔"),"foreplay","中","positions",3,"positionNames","","variety",arr(),"initiative","均衡","resistance","中","difficulty","普通","emotion","未选择");
     }
     static JSONObject goal(String title,String details,int target,JSONObject params){
         return obj("id",id(),"title",title,"details",details,"target",target,"evidence",arr(),"paths",arr(),"params",copy(params),"recentPath","","created",System.currentTimeMillis(),"achieved",false);
