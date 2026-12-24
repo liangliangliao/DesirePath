@@ -1,0 +1,27 @@
+# DesirePath · V2.6
+
+原生 Android 目标行动与 AI 多路径推理应用。依据 2026-12-23 的 V2.6 产品方案开发，默认目标为「阅读并真正读完一本书」，默认角色 JULIA。
+
+## 使用
+1. 安装 APK 后确认成年与虚构角色免责声明。
+2. 设置中填写提供商的 HTTPS Chat Completions 完整端点、模型 ID 与 API Key，同意 AI 数据传输并测试。
+3. 选择或新建目标，AI 生成 3–5 条路径；选择路径、填写参数，并可关联多个次要目标。
+4. 分别完成过程生成及一对一 AI 映射，检查每阶段的现实行动、证据和理由。
+5. 执行并提交证据。共享行动需用户确认，目标独立进度同步；可暂停、切换、反馈调整。
+6. 完成旅程后 AI 复盘，比较完成率、标记有效路径、解锁成就、导出历史。
+
+AI 模型及密钥由用户配置；没有预置或提交密钥。模型拒绝、网络异常和不符合结构的结果不会被伪造为成功。实际内容及供应商限制以服务端响应为准。所有角色均为虚构、自愿的成年人。
+
+## Android 构建
+- JDK 17、Gradle 8.9、Android SDK Platform 35、Build Tools 35.0.0、AGP 8.7.3
+- Android 8.0 (API 26) 或以上。
+- 在有上述工具的环境执行：
+  `gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`
+- GitHub Actions workflow **DesirePath Android** 可自动构建并上传 debug APK/测试报告。
+- APK: `app/build/outputs/apk/debug/app-debug.apk`。Debug APK 用于测试，正式分发需配置签名及验收。
+
+## 数据
+数据存储于应用私有目录，Android Keystore 加密 API 密钥；禁用系统备份和截图。导出通过系统文件选择器，明确提示敏感数据。匿名分享默认关闭，仅输出不含目标、角色、反馈或证据的策略模板。AI 调用经过用户授权发送必要数据到自己配置的服务商。
+
+## 验收
+参见 [V2.6 功能验收清单](docs/acceptance.md)。
