@@ -86,8 +86,10 @@ public class FusionTest {
         a(root,"sessions").put(session);
         put(root,"schema",2);
         Fusion.migrate(root);
-        assertEquals(3,root.optInt("schema"));
+        assertEquals(4,root.optInt("schema"));
         JSONObject migrated=at(a(root,"sessions"),0);
+        assertTrue(a(migrated,"processHistory").length()>0);
+        assertTrue(a(migrated,"mappingHistory").length()>0);
         assertEquals("前戏",s(at(a(migrated,"process"),0),"phase"));
         assertEquals("阻力出现",s(at(a(migrated,"process"),1),"phase"));
         assertFalse(s(at(a(migrated,"process"),1),"resistance").isEmpty());

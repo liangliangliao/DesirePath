@@ -5,7 +5,7 @@ import java.util.*;
 import static com.desirepath.app.Jsons.*;
 
 final class Fusion {
-    static final int SCHEMA=3;
+    static final int SCHEMA=4;
     static final String[] MECHANISM_FIELDS={"barrier","capability","doneState"};
     static final String[] PHASES={"前戏","进入与适应","持续推进","阻力出现","接近高潮","高潮","余韵"};
     static final String[] GOAL_PHASES={"准备与起步","刚开始的生疏","稳定继续","现实障碍","接近完成最易放弃","完成并取得证据","复盘与巩固"};
@@ -45,6 +45,7 @@ final class Fusion {
             if(logActions.length()>0)put(log,"actionIds",logActions);
             if(logStages.length()>0)put(log,"stageIds",logStages);
         }
+        Archive.migrate(session);
     }
     static void fillPath(JSONObject path){
         JSONArray actions=a(path,"actions");

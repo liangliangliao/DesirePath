@@ -222,10 +222,11 @@ public class MainActivity extends Activity {
         screen(s(o(x,"path"),"title"),"主目标："+name(s(x,"primary")),this::sessions,false);
         LinearLayout c=card();heading(c,"AI 生成与机制映射");muted(c,x.optBoolean("searchVerified")?"xAI · 已确认联网搜索":"生成使用 xAI 联网搜索，映射仅发送给 xAI");muted(c,"行动节奏 · "+Planning.loadRule(o(x,"params")));muted(c,"过程按行动机制展开，映射给出触发点；可单独复核是否只是表面对应。");paragraph(c,"角色："+s(o(x,"params"),"role")+" · "+s(o(x,"params"),"difficulty"));
         JSONArray stages=a(x,"process"),rows=a(x,"mapping");
+        if(x.optBoolean("mappingMismatch"))muted(c,"当前映射与恢复后的过程不一致。映射历史仍保留，请重新映射后再执行。");
         if(rows.length()==0)btn(c,"编辑并预览过程提示词",false,()->editTemplate(x));
         if(stages.length()==0){
             muted(c,"第一步：把所选路径的行动与机制交给 AI，生成围绕这些机制展开的过程。");
-            btn(c,"生成详细过程",true,()->runAi(Route.PROCESS,"生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions")));put(x,"searchVerified",true);save();openSession(x);}));
+            btn(c,"生成详细过程",true,()->runAi(Route.PROCESS,"生成角色扮演过程",renderProcess(x),result->{put(x,"process",Domain.validateProcess(result,a(o(x,"path"),"actions")));Archive.recordProcess(x,"generate");put(x,"searchVerified",true);save();openSession(x);}));
         }else{
             JSONArray beats=rows.length()>0?rows:Fusion.beatsFromStages(stages,a(o(x,"path"),"actions"));
             for(int i=0;i<beats.length();i++){
@@ -235,9 +236,12 @@ public class MainActivity extends Activity {
                 for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));}
                 if(i<rows.length())mappingCard(sc,at(rows,i));
             }
-            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions")));put(x,"searchVerified",true);save();openSession(x);}));}
+            LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions")));Archive.recordProcess(x,"regenerate");put(x,"mapping",arr());put(x,"searchVerified",true);save();openSession(x);}));}
             else {btn(action,"开始实际行动",true,()->perform(()->activate(x)));btn(action,"单独复核映射",false,()->auditSaved(x,0));btn(action,"重新映射",false,()->mapNow(x,0,""));}
+            btn(action,"查看过程与映射历史",false,()->viewArchive(x,()->openSession(x)));
         }
+        if(stages.length()==0&&(a(x,"processHistory").length()>0||a(x,"mappingHistory").length()>0))
+            btn(c,"查看过程与映射历史",false,()->viewArchive(x,()->openSession(x)));
     }
     void replaceSession(JSONObject x,JSONObject next){
         JSONArray sessions=a(data,"sessions");
@@ -257,9 +261,12 @@ public class MainActivity extends Activity {
             JSONArray rows=Planning.validate(r,x,start);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,rows));
-            if(feedback.isEmpty())put(next,"status","ready");
-            else {
+            if(feedback.isEmpty()){
+                put(next,"status","ready");
+                Archive.recordMapping(next,a(x,"mapping").length()==0?"map":"remap");
+            } else {
                 a(next,"adjustments").put(obj("cursor",start,"feedback",feedback,"previous",copy(a(x,"mapping")),"revised",rows,"time",System.currentTimeMillis()));
+                Archive.recordMapping(next,feedback.startsWith("复核建议：")?"audit-revise":"feedback");
                 next.remove("feedbackDraft");
             }
             replaceSession(x,next);
@@ -273,6 +280,7 @@ public class MainActivity extends Activity {
             String issues=Planning.check(remaining,r);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,remaining));
+            Archive.recordMapping(next,"audit");
             replaceSession(x,next);
             if(!issues.isEmpty())new AlertDialog.Builder(this).setTitle("复核建议").setMessage(issues)
                 .setNegativeButton("保留当前映射",null)
@@ -318,6 +326,7 @@ public class MainActivity extends Activity {
         });
         if(a(x,"links").length()>0){LinearLayout lc=card();heading(lc,"次要目标进度");for(int j=0;j<a(x,"links").length();j++){JSONObject g=goalBy(a(x,"links").optString(j));if(g!=null){muted(lc,s(g,"title")+" · "+Domain.progress(g)+"%");progress(lc,Domain.progress(g));}}}
         btn(feedback,"单独复核剩余映射",false,()->perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",val(feed));save();auditSaved(x,i);}));
+        btn(feedback,"查看过程与映射历史",false,()->perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",val(feed));save();viewArchive(x,()->execution(x));}));
         back=()->perform(()->{put(x,"noteDraft",val(note));put(x,"feedbackDraft",val(feed));put(x,"status","paused");save();sessions();});
         btn(body,"保存草稿并暂停 / 切换目标",false,back);
     }
@@ -340,6 +349,7 @@ public class MainActivity extends Activity {
         LinearLayout r=card();EditText reflection=edit(r,"你的补充复盘",s(x,"reflection"),"哪些有效、哪些无效、还差什么？",true);
         btn(r,report==null?"生成 AI 复盘与下次建议":"更新 AI 复盘",true,()->{String text=val(reflection);runAi(general(),"基于真实证据复盘",Ai.reviewPrompt(x,text),result->{put(x,"review",Domain.validateReview(result));put(x,"reflection",text);Domain.achievements(data);save();review(x);});});
         btn(r,x.optBoolean("best")?"取消最有效标记":"标记为最有效路径",false,()->perform(()->{boolean toggle=!x.optBoolean("best");JSONArray all=a(data,"sessions");if(toggle)for(int i=0;i<all.length();i++){JSONObject other=at(all,i);if(s(other,"primary").equals(s(x,"primary")))put(other,"best",false);}put(x,"best",toggle);save();review(x);}));
+        btn(r,"查看过程与映射历史",false,()->viewArchive(x,()->review(x)));
         btn(r,"执行后手动关联其他目标",false,()->manualLink(x));
         JSONObject g=goalBy(s(x,"primary"));if(g!=null)btn(r,"复制目标和本次参数",false,()->{JSONObject temp=copy(g);put(temp,"params",copy(o(x,"params")));goalEditor(null,temp);});
         if(data.optBoolean("shareEnabled"))btn(r,"匿名分享策略模板",false,()->share(x));
@@ -364,6 +374,89 @@ public class MainActivity extends Activity {
             Domain.achievements(data);save();review(x);
         }));
     }
+    void viewArchive(JSONObject x,Runnable backTo){
+        screen("过程与映射历史","可查看或恢复历史版本。恢复前会先保存当前内容。",backTo,false);
+        JSONArray processes=a(x,"processHistory"),mappings=a(x,"mappingHistory");
+        if(processes.length()==0&&mappings.length()==0){LinearLayout empty=card();heading(empty,"还没有历史版本");muted(empty,"生成过程或映射后，这里会留下当时的完整记录。");return;}
+        if(processes.length()>0){
+            LinearLayout head=card();heading(head,"过程版本");muted(head,"每次生成或重新生成都会留下一份，不会覆盖更早的版本。");
+            for(int i=processes.length()-1;i>=0;i--){
+                JSONObject item=at(processes,i);LinearLayout c=card();
+                heading(c,s(item,"id")+" · "+Archive.reasonLabel(s(item,"reason")));
+                muted(c,date(item.optLong("time"))+" · "+a(item,"process").length()+" 个阶段");
+                btn(c,"查看该过程",false,()->viewProcessRecord(x,item,backTo));
+                btn(c,"恢复为当前过程",false,()->confirmRestore(x,item,true,backTo));
+            }
+        }
+        if(mappings.length()>0){
+            LinearLayout head=card();heading(head,"映射版本");muted(head,"首次映射、重新映射、反馈修订和复核写回都会留下当时的完整映射。");
+            for(int i=mappings.length()-1;i>=0;i--){
+                JSONObject item=at(mappings,i);LinearLayout c=card();
+                heading(c,s(item,"id")+" · "+Archive.reasonLabel(s(item,"reason")));
+                String processId=s(item,"processId");
+                muted(c,date(item.optLong("time"))+(processId.isEmpty()?" · 所属过程未知":" · 所属过程 "+processId));
+                btn(c,"查看该映射",false,()->viewMappingRecord(x,item,backTo));
+                btn(c,"恢复为当前映射",false,()->confirmRestore(x,item,false,backTo));
+            }
+        }
+    }
+    void viewProcessRecord(JSONObject x,JSONObject item,Runnable backTo){
+        screen("过程 "+s(item,"id"),Archive.reasonLabel(s(item,"reason"))+" · "+date(item.optLong("time")),()->viewArchive(x,backTo),false);
+        JSONArray stages=a(item,"process");
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);LinearLayout c=card();
+            heading(c,s(stage,"id")+" · "+s(stage,"title"));
+            if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));
+            paragraph(c,s(stage,"narrative"));
+            muted(c,"过程机制："+s(stage,"mechanism"));
+            if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));
+        }
+        JSONArray mappings=a(x,"mappingHistory");
+        boolean linked=false;
+        for(int i=0;i<mappings.length();i++){
+            JSONObject mapping=at(mappings,i);
+            if(!s(item,"id").equals(s(mapping,"processId")))continue;
+            if(!linked){LinearLayout head=card();heading(head,"当时对应的映射");linked=true;}
+            LinearLayout c=card();
+            muted(c,s(mapping,"id")+" · "+Archive.reasonLabel(s(mapping,"reason"))+" · "+date(mapping.optLong("time")));
+            btn(c,"查看该映射",false,()->viewMappingRecord(x,mapping,backTo));
+        }
+    }
+    void viewMappingRecord(JSONObject x,JSONObject item,Runnable backTo){
+        screen("映射 "+s(item,"id"),Archive.reasonLabel(s(item,"reason"))+" · "+date(item.optLong("time")),()->viewArchive(x,backTo),false);
+        String processId=s(item,"processId");
+        LinearLayout meta=card();
+        muted(meta,processId.isEmpty()?"所属过程未知":"所属过程 "+processId);
+        JSONArray stages=a(item,"process");
+        if(stages.length()==0&&!processId.isEmpty()){
+            JSONObject process=Archive.findProcess(x,processId);
+            if(process!=null)stages=a(process,"process");
+        }
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);LinearLayout c=card();
+            heading(c,s(stage,"id")+" · "+s(stage,"title"));
+            if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));
+            paragraph(c,s(stage,"narrative"));
+            muted(c,"过程机制："+s(stage,"mechanism"));
+        }
+        JSONArray rows=a(item,"mapping");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=at(rows,i);LinearLayout c=card();
+            heading(c,"第 "+(i+1)+" 步 · "+Fusion.joinIds(Fusion.ids(row,"actionIds","actionId")));
+            mappingCard(c,row);
+        }
+    }
+    void confirmRestore(JSONObject x,JSONObject item,boolean process,Runnable backTo){
+        String message=process
+            ?"恢复前会先把当前过程和映射写入历史。若当前映射不再对应该过程，将保留映射历史并清空当前映射，需要重新映射。"
+            :"恢复前会先把当前过程和映射写入历史。恢复映射时会一并恢复它所属的过程，避免两者错位。";
+        new AlertDialog.Builder(this).setTitle(process?"恢复该过程为当前版本？":"恢复该映射为当前版本？")
+            .setMessage(message).setNegativeButton("取消",null)
+            .setPositiveButton("恢复",(d,w)->perform(()->{
+                if(process)Archive.restoreProcess(x,item);else Archive.restoreMapping(x,item);
+                save();openSession(x);
+            })).show();
+    }
     void history(){
         currentTab="history";screen("成长与复盘","对比不同路径的实际效果",null,true);
         LinearLayout awards=card();heading(awards,"成就");String[] available={"第一步","持续行动","完整旅程","多目标协同","挑战突破","经验复盘","目标达成"};
@@ -381,7 +474,7 @@ public class MainActivity extends Activity {
         btn(body,"导出本地历史记录（JSON）",false,this::export);
     }
     void export(){
-        new AlertDialog.Builder(this).setTitle("导出敏感历史记录？").setMessage("文件包含你的目标、角色参数、过程和现实行动证据，不包含 API Key。请保存在安全位置。").setNegativeButton("取消",null).setPositiveButton("选择文件",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("导出敏感历史记录？").setMessage("文件包含你的目标、角色参数、过程、映射、过程与映射历史版本和现实行动证据，不包含 API Key。请保存在安全位置。").setNegativeButton("取消",null).setPositiveButton("选择文件",(d,w)->{
             exportSnapshot=data.toString();Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.setType("application/json");intent.addCategory(Intent.CATEGORY_OPENABLE);intent.putExtra(Intent.EXTRA_TITLE,"DesirePath-history-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.ROOT).format(new Date())+".json");startActivityForResult(intent,71);
         }).show();
     }
@@ -695,7 +788,7 @@ public class MainActivity extends Activity {
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.10");
+        muted(privacy,"DesirePath V2.6.11");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){

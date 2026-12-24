@@ -82,7 +82,7 @@ final class Domain {
     }
     static JSONObject session(JSONObject goal,JSONObject path,JSONObject params,JSONArray links){
         Fusion.fillPath(path);
-        return obj("id",id(),"primary",s(goal,"id"),"goalTitle",s(goal,"title"),"links",copy(links),"path",copy(path),"params",copy(params),"process",arr(),"mapping",arr(),"cursor",0,"logs",arr(),"adjustments",arr(),"status","draft","created",System.currentTimeMillis());
+        return obj("id",id(),"primary",s(goal,"id"),"goalTitle",s(goal,"title"),"links",copy(links),"path",copy(path),"params",copy(params),"process",arr(),"mapping",arr(),"processHistory",arr(),"mappingHistory",arr(),"cursor",0,"logs",arr(),"adjustments",arr(),"status","draft","created",System.currentTimeMillis());
     }
     static void addEvidence(JSONObject goal,String session,String stage,String action,String note){
         addEvidence(goal,session,stage,stage,action,note);
