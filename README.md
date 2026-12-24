@@ -1,5 +1,6 @@
-# DesirePath · V2.6.2
+# DesirePath · V2.6.3
 
+Azure 支持 Claude Messages、Foundry 模型推理、Chat Completions（v1 或带部署版本）和 Responses。根地址需按部署选接口，完整地址选自动识别。测试只请求简短回复，不保存修改。保存并启用后，业务数据发送另需勾选授权。
 原生 Android 目标行动与 AI 多路径推理应用。依据 2026-12-23 的 V2.6 产品方案开发，默认目标为「阅读并真正读完一本书」，默认角色 JULIA。
 
 ## 使用

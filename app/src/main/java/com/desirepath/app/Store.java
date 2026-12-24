@@ -38,9 +38,12 @@ final class Store {
     }
     void setKey(String slot,String secret) throws Exception{
         if(secret.isEmpty()){prefs.edit().remove(slot+"key").remove(slot+"iv").apply();return;}
+        encrypt(prefs.edit(),slot,secret).apply();
+    }
+    SharedPreferences.Editor encrypt(SharedPreferences.Editor editor,String slot,String secret) throws Exception{
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
         byte[] v=c.doFinal(secret.getBytes(StandardCharsets.UTF_8));
-        prefs.edit().putString(slot+"key",Base64.encodeToString(v,Base64.NO_WRAP)).putString(slot+"iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).apply();
+        return editor.putString(slot+"key",Base64.encodeToString(v,Base64.NO_WRAP)).putString(slot+"iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP));
     }
     String getKey(String slot) throws Exception{
         String v=prefs.getString(slot+"key","");if(v.isEmpty())return "";

@@ -24,21 +24,31 @@ final class Ai {
         return "基于用户真实执行证据进行复盘：完成与未完成之处、有效路径、瓶颈和下一次具体建议；不声称未经验证的因果。数据："+safe+"\n返回 JSON: {\"summary\":\"复盘\",\"effective\":\"有效因素\",\"bottleneck\":\"待改进因素\",\"next\":\"下一次可执行建议\"}";
     }
     static JSONObject request(Route route,String endpoint,String key,String model,String prompt) throws Exception{
+        return send(route,endpoint,key,model,prompt,false);
+    }
+    static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe) throws Exception{
         URL url=new URL(route.endpoint(endpoint));
         if(!"https".equalsIgnoreCase(url.getProtocol())||url.getHost().isEmpty()||url.getUserInfo()!=null)throw new IllegalArgumentException("仅支持有效的 HTTPS API 地址");
         if(model.trim().isEmpty()||key.trim().isEmpty())throw new IllegalArgumentException("请先在设置填写模型和 API Key");
         HttpURLConnection con=(HttpURLConnection)url.openConnection();
         try{
             con.setInstanceFollowRedirects(false);con.setConnectTimeout(18000);con.setReadTimeout(180000);con.setRequestMethod("POST");con.setDoOutput(true);
-            con.setRequestProperty("Content-Type","application/json; charset=UTF-8");con.setRequestProperty("Authorization","Bearer "+key);
-            JSONObject payload=route.payload(model,prompt);
+            con.setRequestProperty("Content-Type","application/json; charset=UTF-8");AzureWire wire=route==Route.AZURE?AzureWire.type(url.toString()):null;
+            String header=wire==null?"Authorization":wire.header();
+            con.setRequestProperty(header,"Authorization".equals(header)?"Bearer "+key:key);
+            if(wire==AzureWire.CLAUDE)con.setRequestProperty("anthropic-version","2023-06-01");
+            JSONObject payload=wire==null?route.payload(model,prompt):wire.body(model,prompt,probe);
             try(OutputStream out=con.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
             int status=con.getResponseCode();
-            if(status<200||status>=300)throw new IOException("AI 服务返回 HTTP "+status+"。请检查配置、额度或服务策略。");
+            if(status<200||status>=300)throw new IOException("HTTP "+status+" · "+(route==Route.AZURE?AzureConfig.error(status):"请检查配置、额度或服务策略。"));
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=con.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>2_000_000)throw new IOException("AI 返回过大");out.write(buf,0,n);}}
             JSONObject response=new JSONObject(out.toString("UTF-8"));
-            String content=route.parse(response);
+            String content=wire==null?route.parse(response):wire.read(response);
+            if(probe&&wire!=null){
+                if(content.isEmpty())throw new IOException("服务有响应，但未返回文本，请检查模型与所选接口");
+                return obj("ok",true);
+            }
             if(content.startsWith("```")){int line=content.indexOf('\n');int end=content.lastIndexOf("```");if(line>=0&&end>line)content=content.substring(line+1,end).trim();}
             if(content.isEmpty())throw new IOException("AI 未返回可用结果");
             try{return new JSONObject(content);}catch(JSONException e){throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。");}

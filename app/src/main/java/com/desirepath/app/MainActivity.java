@@ -381,14 +381,82 @@ public class MainActivity extends Activity {
         btn(c,route.xai()?"测试已保存的 xAI 联网搜索":"测试已保存的连接",false,()->runAi(route,"测试连接",(route.xai()?"用 web_search 搜索 Android 官网。":"")+"仅返回 JSON {\"ok\":true}",r->{if(!r.optBoolean("ok"))throw new IllegalArgumentException("响应格式不符");toast(route.xai()?"xAI 已完成联网搜索":"连接成功");}));
         btn(c,"清除此密钥",false,()->new AlertDialog.Builder(this).setTitle("清除此服务的密钥？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{try{store.setKey(slot,"");settings();}catch(Exception e){err(e);}}).show());
     }
+    TextView settingsStatus;
+    void azureProfile(){
+        LinearLayout c=card();
+        heading(c,"Azure · 多厂商模型");
+        Spinner protocol=select(c,"接口类型",AzureWire.LABELS,AzureWire.LABELS[0]);
+        muted(c,"完整接口地址选自动识别。只有资源根地址时，请按部署选择接口。Claude 请使用 services.ai.azure.com 的资源并选 Claude。测试只请求简短回复，可能产生少量费用。");
+        EditText url=edit(c,"资源地址或完整接口地址",address(Route.AZURE),"https://资源名.openai.azure.com",false);
+        url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        EditText model=edit(c,"部署名称",modelFor(Route.AZURE),"Azure 中实际创建的部署名称",false);
+        model.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText key=edit(c,"Azure API Key","",store.prefs.contains("azurekey")?"密钥已保存，留空沿用":"请填写 Azure 密钥",false);
+        key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        CheckBox consent=check(c,"允许将目标、证据和所选复盘摘要发给此 Azure 服务",store.prefs.getBoolean("azureaiConsent",false));
+        TextView status=txt("",14,MUTED,false);
+        btn(c,"保存并启用 Azure",true,()->azureAction(protocol,url,model,key,consent,status,false));
+        btn(c,"测试当前填写的 Azure 配置",false,()->azureAction(protocol,url,model,key,consent,status,true));
+        add(c,status,10);
+        btn(c,"清除 Azure 密钥",false,()->new AlertDialog.Builder(this).setTitle("清除 Azure 密钥？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{
+            try{store.setKey("azure","");key.setText("");key.setHint("请填写 Azure 密钥");status.setText("已清除 Azure 密钥");}
+            catch(Exception e){status.setText("密钥清除失败");}
+        }).show());
+    }
+    void azureAction(Spinner protocol,EditText url,EditText model,EditText key,CheckBox consent,TextView status,boolean probe){
+        status.setTextColor(GOLD);
+        try{
+            AzureConfig config=new AzureConfig(AzureWire.select(val(url),protocol.getSelectedItemPosition()),val(model));
+            if(config.model.isEmpty())throw new IllegalArgumentException("请填写 Azure 部署名称");
+            String typed=val(key);
+            if(typed.isEmpty()&&store.prefs.contains("azurekey")&&!config.endpoint.equals(address(Route.AZURE)))
+                throw new IllegalArgumentException("接口已改变，请重新输入此资源对应的密钥");
+            String secret=typed.isEmpty()?store.getKey("azure"):typed;
+            if(secret.isEmpty())throw new IllegalArgumentException("请填写 Azure API Key");
+            if(!probe){
+                SharedPreferences.Editor editor=store.prefs.edit().putString("azureendpoint",config.endpoint)
+                    .putString("azuremodel",config.model).putBoolean("azureaiConsent",consent.isChecked()).putBoolean("useAzure",true);
+                if(!typed.isEmpty())store.encrypt(editor,"azure",typed);
+                if(!editor.commit())throw new IOException("配置写入失败，请检查设备可用空间");
+                if(!secret.equals(store.getKey("azure")))throw new IOException("密钥回读失败，请重新填写");
+                url.setText(config.endpoint);protocol.setSelection(0);model.setText(config.model);key.setText("");key.setHint("密钥已保存，留空沿用");
+                settingsStatus.setText("路径与复盘当前使用 Azure");
+                status.setTextColor(GREEN);
+                status.setText("已保存并启用 "+config.model+(consent.isChecked()?"":"。业务数据发送尚未授权，勾选后请再保存。"));
+                toast("Azure 配置已保存");return;
+            }
+            status.setText("正在测试 "+config.model);
+            busy=true;
+            ProgressDialog wait=new ProgressDialog(this);
+            wait.setMessage("正在测试 Azure 连接…");wait.setCancelable(false);wait.show();
+            worker.submit(()->{
+                String error=null;
+                try{Ai.send(Route.AZURE,config.endpoint,secret,config.model,"Hello",true);}
+                catch(java.net.SocketTimeoutException e){error="连接超时，请检查网络或资源防火墙";}
+                catch(java.net.UnknownHostException e){error="无法解析主机名，请检查资源地址和网络";}
+                catch(IOException e){error=e.getMessage()==null?"网络请求失败":e.getMessage();}
+                catch(Exception e){error="返回数据格式异常，请核对所选模型接口";}
+                final String result=error;
+                runOnUiThread(()->{
+                    busy=false;if(isFinishing()||isDestroyed())return;
+                    wait.dismiss();status.setTextColor(result==null?GREEN:GOLD);
+                    status.setText(result==null?"连接成功 · "+config.model+"。测试不会保存修改。":"连接失败 · "+result);
+                    toast(result==null?"Azure 连接成功":"连接失败，详情见测试按钮下方");
+                });
+            });
+        }catch(IllegalArgumentException|IOException e){status.setText(e.getMessage());toast(e.getMessage());}
+        catch(Exception e){status.setText("设备无法读写加密密钥，请重新填写密钥后保存");}
+    }
     void settings(){
-        currentTab="settings";screen("设置","路径与复盘当前使用 "+(general()==Route.AZURE?"Azure":"兼容接口")+" · 过程仅使用 xAI",null,true);
+        currentTab="settings";screen("设置","角色过程与映射仅使用 xAI",null,true);
+        settingsStatus=txt("路径与复盘当前使用 "+(general()==Route.AZURE?"Azure":"兼容接口"),15,GOLD,true);
+        add(body,settingsStatus,10);
+        azureProfile();
         profile(Route.PROCESS,"xAI · 角色过程与映射");
-        profile(Route.AZURE,"Azure OpenAI · v1");
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,DISCLAIMER);muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.2");
+        muted(privacy,"DesirePath V2.6.3");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){

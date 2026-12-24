@@ -11,14 +11,11 @@ enum Route {
     String slot(){return xai()?"xai":this==AZURE?"azure":"";}
     String endpoint(String configured){
         if(xai())return GROK;
+        if(this==AZURE)return new AzureConfig(configured,"").endpoint;
         URI u=URI.create(configured);
         if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getFragment()!=null)
             throw new IllegalArgumentException("请填写有效 HTTPS 地址");
-        if(this==GENERAL)return configured;
-        String path=u.getPath().replaceAll("/+$","");
-        if(!path.matches("(/openai/v1(/chat/completions)?)?")||u.getQuery()!=null)
-            throw new IllegalArgumentException("Azure 请填写资源根地址或 /openai/v1/ 地址");
-        return "https://"+u.getAuthority()+"/openai/v1/chat/completions";
+        return configured;
     }
     JSONObject payload(String model,String prompt){
         JSONArray messages=arr(obj("role","system","content",Ai.SYSTEM),obj("role","user","content",prompt));
