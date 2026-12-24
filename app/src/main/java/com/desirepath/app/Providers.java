@@ -41,4 +41,11 @@ final class Providers {
             ?"请先在设置中单独同意将角色配置、所选路径、关联目标、过程全文与反馈发送给 Azure，再生成或映射。"
             :"请先在设置中同意将角色配置、所选路径、关联目标、过程全文与反馈发送给 xAI。";
     }
+    static String processStatus(boolean hasProcess,String used,boolean searchVerified,String selected){
+        if(!hasProcess)return "角色过程与映射将使用 "+label(selected)+(processUsesAzure(selected)?"。Azure 结果不要求联网搜索记录。":"。生成使用 xAI 联网搜索。");
+        if(AZURE.equals(used))return "本次过程由 Azure 部署模型生成";
+        if(searchVerified)return "xAI · 已确认联网搜索";
+        if(XAI.equals(used))return "本次过程由 xAI 生成";
+        return "生成使用 xAI 联网搜索，映射仅发送给 xAI";
+    }
 }

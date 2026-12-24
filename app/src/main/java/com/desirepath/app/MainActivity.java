@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         throw new IllegalStateException("旅程已变动，请重新打开");
     }
     void mapNow(JSONObject x,int start,String feedback){
-        runProcessAi("生成行动映射",Planning.draft(x,linkedGoals(x),start,feedback),r->{
+        runMappingAi("生成行动映射",Planning.draft(x,linkedGoals(x),start,feedback),r->{
             JSONArray rows=Planning.validate(r,x,start);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,rows));
@@ -277,7 +277,7 @@ public class MainActivity extends Activity {
         JSONArray remaining=arr(),rows=a(x,"mapping"),changes=a(x,"adjustments");
         for(int i=start;i<rows.length();i++)remaining.put(copy(at(rows,i)));
         String feedback=changes.length()==0?"":s(at(changes,changes.length()-1),"feedback");
-        runProcessAi("可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
+        runMappingAi("可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
             String issues=Planning.check(remaining,r);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,remaining));
@@ -516,6 +516,7 @@ public class MainActivity extends Activity {
     String processProvider(){return Providers.normalize(store.prefs.getString(Providers.PROCESS_PROVIDER,Providers.XAI));}
     boolean processUsesAzure(){return Providers.processUsesAzure(processProvider());}
     Route processRoute(){return Providers.processRoute(processProvider());}
+    Route mappingRoute(){return Providers.mappingRoute(processProvider());}
     void markProcessProvider(JSONObject x){
         boolean azure=processUsesAzure();
         put(x,"processProviderUsed",azure?Providers.AZURE:Providers.XAI);
@@ -526,25 +527,24 @@ public class MainActivity extends Activity {
         put(x,"mappingProviderUsed",processUsesAzure()?Providers.AZURE:Providers.XAI);
     }
     String providerStatus(JSONObject x){
-        String selected=Providers.label(processProvider());
-        String used=s(x,"processProviderUsed");
-        if(a(x,"process").length()==0)return "角色过程与映射将使用 "+selected+(processUsesAzure()?"。Azure 结果不要求联网搜索记录。":"。生成使用 xAI 联网搜索。");
-        if(Providers.AZURE.equals(used))return "本次过程由 Azure 部署模型生成";
-        if(x.optBoolean("searchVerified")||Providers.XAI.equals(used)||used.isEmpty())return "xAI · 已确认联网搜索";
-        return "本次过程由 "+selected+" 生成";
+        return Providers.processStatus(a(x,"process").length()>0,s(x,"processProviderUsed"),x.optBoolean("searchVerified"),processProvider());
     }
     boolean azureConfigured(){
         try{return Providers.azureReady(address(Route.AZURE),modelFor(Route.AZURE),!store.getKey("azure").isEmpty());}
         catch(Exception e){return false;}
     }
     void runProcessAi(String message,String prompt,Result result){
-        if(processUsesAzure()){
+        runRoleAi(processRoute(),message,prompt,result);
+    }
+    void runMappingAi(String message,String prompt,Result result){
+        runRoleAi(mappingRoute(),message,prompt,result);
+    }
+    void runRoleAi(Route route,String message,String prompt,Result result){
+        if(route==Route.AZURE){
             if(!azureConfigured()){new AlertDialog.Builder(this).setTitle("需配置 Azure").setMessage(Providers.missingAzureMessage()).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
             if(!store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false)){new AlertDialog.Builder(this).setTitle("需单独授权").setMessage(Providers.missingConsentMessage(true)).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
-            runAi(Route.AZURE,message,prompt,result,true);
-            return;
         }
-        runAi(Route.PROCESS,message,prompt,result,true);
+        runAi(route,message,prompt,result,true);
     }
     String modelFor(Route route){return route==Route.GENERAL?store.model():store.prefs.getString(route.slot()+"model",route.xai()?"grok-4.7":"");}
     String address(Route route){return route.xai()?Route.GROK:route==Route.AZURE?store.prefs.getString("azureendpoint",""):store.endpoint();}

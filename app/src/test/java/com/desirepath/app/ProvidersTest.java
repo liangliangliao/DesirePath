@@ -49,6 +49,22 @@ public class ProvidersTest {
         assertTrue(Providers.azureReady("https://example.openai.azure.com","dep",true));
         assertTrue(Providers.missingAzureMessage().contains("不会改用 xAI"));
     }
+    @Test public void xaiMappingDoesNotRequireSearchWhileProcessDoes() throws Exception{
+        assertEquals(Route.PROCESS,Providers.processRoute("xai"));
+        assertEquals(Route.MAPPING,Providers.mappingRoute("xai"));
+        assertEquals(Route.MAPPING,Providers.mappingRoute(null));
+        assertFalse(Route.MAPPING.payload("grok","hello").has("tools"));
+        JSONObject xai=obj("status","completed","output",arr(obj("type","message","content",arr(obj("type","output_text","text","{}")))));
+        assertEquals("{}",Route.MAPPING.parse(xai));
+        try{Route.PROCESS.parse(xai);fail();}
+        catch(java.io.IOException expected){assertTrue(expected.getMessage().contains("联网搜索"));}
+    }
+    @Test public void oldProcessStatusRequiresSearchVerified(){
+        assertEquals("xAI · 已确认联网搜索",Providers.processStatus(true,"",true,"xai"));
+        assertEquals("生成使用 xAI 联网搜索，映射仅发送给 xAI",Providers.processStatus(true,"",false,"xai"));
+        assertFalse(Providers.processStatus(true,"",false,"xai").contains("已确认"));
+        assertEquals("本次过程由 Azure 部署模型生成",Providers.processStatus(true,"azure",false,"azure"));
+    }
     @Test public void oldPrefsMigrateToXai(){
         assertEquals(Providers.XAI,Providers.normalize(null));
         assertEquals(Route.MAPPING,Providers.mappingRoute(null));
