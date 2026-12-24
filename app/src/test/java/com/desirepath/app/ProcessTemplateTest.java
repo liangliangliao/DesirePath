@@ -12,6 +12,8 @@ public class ProcessTemplateTest {
         assertTrue(prompt.contains("mechanism"));
         assertTrue(prompt.contains("second"));
         assertTrue(prompt.contains("actionIds"));
+        assertTrue(prompt.contains("前戏"));
+        assertTrue(prompt.contains("余韵"));
     }
     @Test public void blankDefaults(){
         assertEquals(ProcessTemplate.DEFAULT,ProcessTemplate.resolve("  "));

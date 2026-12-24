@@ -36,6 +36,7 @@ public class DomainTest {
                 "trigger","当阶段推进到必须克服"+s(action,"barrier")+"时开始"+s(action,"action"),
                 "turn","场景转到训练"+s(action,"capability"),
                 "record","完成后记录"+s(action,"doneState"),
+                "adjust","遇到「"+s(action,"barrier")+"」时先降低起步负担，再继续"+s(action,"action"),
                 "secondary",linked&&i==0&&other!=null?arr(obj("goalId",s(other,"id"),"action","共享行动","reason","有关","evidence","记录")):arr()));
         }
         put(session,"mapping",Planning.validate(obj("mapping",rows),session,0));

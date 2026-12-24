@@ -17,8 +17,14 @@ public class FusionTest {
             action("A3","写下三个要点","读完却没有留下理解","复盘","留下三条要点记录"));
     }
     JSONObject stage(String title,String narrative,String mechanism,String... actionIds){
+        return phased(title,narrative,mechanism,"持续推进",actionIds);
+    }
+    JSONObject phased(String title,String narrative,String mechanism,String phase,String... actionIds){
         JSONArray ids=arr();for(String id:actionIds)ids.put(id);
-        return obj("title",title,"narrative",narrative,"mechanism",mechanism,"actionIds",ids);
+        JSONObject stage=obj("title",title,"narrative",narrative,"mechanism",mechanism,"actionIds",ids,"phase",phase);
+        if("阻力出现".equals(phase)||"进入与适应".equals(phase)||"接近高潮".equals(phase))
+            put(stage,"resistance","过程中出现紧绷或节奏不对，对应"+mechanism);
+        return stage;
     }
     JSONObject row(String group,String stageId,String actionId,JSONObject action){
         return obj("id",group,"stageId",stageId,"stageIds",arr(stageId),"actionId",actionId,"actionIds",arr(actionId),
@@ -27,6 +33,7 @@ public class FusionTest {
             "trigger","当阶段写到"+s(action,"barrier")+"被正面碰到的那一刻，开始做"+s(action,"action"),
             "turn","场景从回避转到必须亲手完成"+s(action,"capability"),
             "record","立刻写下"+s(action,"doneState"),
+            "adjust","若出现与「"+s(action,"barrier")+"」相同的紧绷或节奏不对，先把行动拆回可开始的一步再继续"+s(action,"action"),
             "secondary",arr());
     }
     JSONObject sessionWith(JSONArray stages,JSONArray mapping){
@@ -59,12 +66,57 @@ public class FusionTest {
         assertFalse(s(mapped,"record").isEmpty());
         assertEquals(1,migrated.optInt("cursor"));
         assertEquals("A1",a(at(a(migrated,"logs"),0),"actionIds").optString(0));
+        assertEquals("前戏",s(at(a(migrated,"process"),0),"phase"));
+        assertEquals("准备与起步",s(at(a(migrated,"process"),0),"goalPhase"));
+        assertEquals("余韵",s(at(a(migrated,"process"),2),"phase"));
+        assertFalse(s(at(a(migrated,"mapping"),0),"adjust").isEmpty());
+    }
+    @Test public void schema2JourneysGainProgressionFields(){
+        JSONObject root=Domain.initial();
+        JSONObject path=obj("title","机制阅读","actions",sampleActions());
+        JSONArray stages=arr(
+            obj("id","S1","title","打开","narrative","还没开始阅读","mechanism","起步还没开始阅读","actionIds",arr("A1")),
+            obj("id","S2","title","坚持","narrative","连续阅读二十分钟","mechanism","坚持二十分钟","actionIds",arr("A2")),
+            obj("id","S3","title","复盘","narrative","写下三个要点","mechanism","复盘三个要点","actionIds",arr("A3")));
+        JSONObject session=obj("path",path,"process",stages,"mapping",arr(
+            obj("id","G1","stageId","S1","actionId","A1","reason","起步","instruction","打开书并读第一页","evidence","已经读完第一页","trigger","开始时","turn","转入行动","record","记下第一页","secondary",arr()),
+            obj("id","G2","stageId","S2","actionId","A2","reason","坚持","instruction","连续阅读二十分钟","evidence","完成二十分钟阅读","trigger","继续时","turn","稳住","record","记下时长","secondary",arr()),
+            obj("id","G3","stageId","S3","actionId","A3","reason","复盘","instruction","写下三个要点","evidence","留下三条要点记录","trigger","收束时","turn","回顾","record","记下要点","secondary",arr())),
+            "cursor",0,"logs",arr());
+        a(root,"sessions").put(session);
+        put(root,"schema",2);
+        Fusion.migrate(root);
+        assertEquals(3,root.optInt("schema"));
+        JSONObject migrated=at(a(root,"sessions"),0);
+        assertEquals("前戏",s(at(a(migrated,"process"),0),"phase"));
+        assertEquals("阻力出现",s(at(a(migrated,"process"),1),"phase"));
+        assertFalse(s(at(a(migrated,"process"),1),"resistance").isEmpty());
+        assertFalse(s(at(a(migrated,"mapping"),1),"adjust").isEmpty());
+        assertEquals(0,migrated.optInt("cursor"));
+    }
+    @Test(expected=IllegalArgumentException.class) public void phaseCannotGoBackwards(){
+        Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A2"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","持续推进","A3"))),sampleActions());
+    }
+    @Test public void resistanceMustBindToRealBarrier(){
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
+        JSONObject session=sessionWith(stages,arr());
+        JSONArray rows=arr();
+        for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
+        put(at(rows,1),"adjust","先深呼吸一下就好");
+        try{Planning.validate(obj("mapping",rows),session,0);fail();}
+        catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("调整")||expected.getMessage().contains("阻力")||expected.getMessage().contains("机制"));}
     }
     @Test public void spanningAndPairedStagesBecomeGroups(){
         JSONArray stages=Domain.validateProcess(obj("stages",arr(
-            stage("尚未打开","还没开始阅读，需要先起步打开书","起步克服还没开始阅读","A1"),
-            stage("第一页之后","已经读完第一页，起步完成","起步完成并读完第一页","A1"),
-            stage("两件小事","连续阅读二十分钟并写下三个要点，坚持与复盘一起完成","坚持二十分钟阅读并复盘三个要点","A2","A3"))),sampleActions());
+            phased("尚未打开","还没开始阅读，需要先起步打开书","起步克服还没开始阅读","前戏","A1"),
+            phased("第一页之后","已经读完第一页，起步完成","起步完成并读完第一页","进入与适应","A1"),
+            phased("两件小事","连续阅读二十分钟并写下三个要点，坚持与复盘一起完成","坚持二十分钟阅读并复盘三个要点","余韵","A2","A3"))),sampleActions());
         JSONArray beats=Fusion.beatsFromStages(stages,sampleActions());
         assertEquals(2,beats.length());
         assertEquals(2,a(at(beats,0),"stageIds").length());
@@ -75,9 +127,9 @@ public class FusionTest {
     }
     @Test public void mappingFollowsMechanismGroups(){
         JSONArray stages=Domain.validateProcess(obj("stages",arr(
-            stage("尚未打开","还没开始阅读，需要先起步打开书","起步克服还没开始阅读","A1"),
-            stage("第一页之后","已经读完第一页，起步完成","起步完成并读完第一页","A1"),
-            stage("两件小事","连续阅读二十分钟并写下三个要点，坚持与复盘一起完成","坚持二十分钟阅读并复盘三个要点","A2","A3"))),sampleActions());
+            phased("尚未打开","还没开始阅读，需要先起步打开书","起步克服还没开始阅读","前戏","A1"),
+            phased("第一页之后","已经读完第一页，起步完成","起步完成并读完第一页","进入与适应","A1"),
+            phased("两件小事","连续阅读二十分钟并写下三个要点，坚持与复盘一起完成","坚持二十分钟阅读并复盘三个要点","余韵","A2","A3"))),sampleActions());
         JSONObject session=sessionWith(stages,arr());
         JSONObject first=row("G1","S1","A1",at(sampleActions(),0));
         put(first,"stageIds",arr("S1","S2"));
@@ -100,9 +152,9 @@ public class FusionTest {
     }
     @Test public void superficialLinkRejected(){
         JSONArray stages=Domain.validateProcess(obj("stages",arr(
-            stage("打开","还没开始阅读，先起步","起步还没开始阅读","A1"),
-            stage("坚持","连续阅读二十分钟","坚持二十分钟","A2"),
-            stage("复盘","写下三个要点","复盘三个要点","A3"))),sampleActions());
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
         JSONObject session=sessionWith(stages,arr());
         JSONArray rows=arr();
         for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
@@ -112,14 +164,15 @@ public class FusionTest {
         put(at(rows,0),"instruction","去做点什么");
         put(at(rows,0),"record","记下来");
         put(at(rows,0),"evidence","有记录");
+        put(at(rows,0),"adjust","遇到困难就先停一下");
         try{Planning.validate(obj("mapping",rows),session,0);fail();}
         catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("表面")||expected.getMessage().contains("空泛")||expected.getMessage().contains("机制"));}
     }
     @Test public void swappedReasonRejected() throws Exception{
         JSONArray stages=Domain.validateProcess(obj("stages",arr(
-            stage("打开","还没开始阅读，先起步","起步还没开始阅读","A1"),
-            stage("坚持","连续阅读二十分钟","坚持二十分钟","A2"),
-            stage("复盘","写下三个要点","复盘三个要点","A3"))),sampleActions());
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
         JSONObject session=sessionWith(stages,arr());
         JSONArray rows=arr();
         for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
@@ -131,9 +184,9 @@ public class FusionTest {
     }
     @Test(expected=IllegalArgumentException.class) public void stageMustNameActions(){
         Domain.validateProcess(obj("stages",arr(
-            obj("title","打开","narrative","阅读","mechanism","起步","actionIds",arr("A9")),
-            stage("坚持","连续阅读二十分钟","坚持二十分钟","A2"),
-            stage("复盘","写下三个要点","复盘三个要点","A3"))),sampleActions());
+            obj("title","打开","narrative","阅读","mechanism","起步","actionIds",arr("A9"),"phase","前戏"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
     }
     @Test public void processPromptIncludesMechanisms(){
         JSONObject session=obj("goalTitle","阅读","params",Domain.defaultParams(),"path",obj("title","机制阅读","actions",sampleActions()));
@@ -142,12 +195,15 @@ public class FusionTest {
         assertTrue(prompt.contains("起步"));
         assertTrue(prompt.contains("actionIds"));
         assertTrue(prompt.contains("跨越两个连续阶段"));
+        assertTrue(prompt.contains("前戏"));
+        assertTrue(prompt.contains("准备与起步"));
+        assertTrue(prompt.contains("不能回退"));
     }
     @Test public void auditAsksCounterfactual(){
         JSONArray stages=Domain.validateProcess(obj("stages",arr(
-            stage("打开","还没开始阅读，先起步","起步还没开始阅读","A1"),
-            stage("坚持","连续阅读二十分钟","坚持二十分钟","A2"),
-            stage("复盘","写下三个要点","复盘三个要点","A3"))),sampleActions());
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
         JSONObject session=sessionWith(stages,arr());
         JSONArray rows=arr();
         for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));

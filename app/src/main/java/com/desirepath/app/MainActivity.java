@@ -232,7 +232,7 @@ public class MainActivity extends Activity {
                 JSONObject beat=at(beats,i);LinearLayout sc=card();
                 JSONArray groupStages=Fusion.stagesOf(x,beat);
                 heading(sc,"第 "+(i+1)+" 步 · "+Fusion.joinIds(Fusion.ids(beat,"actionIds","actionId")));
-                for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));}
+                for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));}
                 if(i<rows.length())mappingCard(sc,at(rows,i));
             }
             LinearLayout action=card();if(rows.length()==0){muted(action,"第二步：按机制分组映射。每组写明阶段中的触发时刻、场景转折，以及事后如何记录证据。");btn(action,"AI 机制映射",true,()->mapNow(x,0,""));btn(action,"重新生成过程",false,()->runAi(Route.PROCESS,"重新生成角色扮演过程",renderProcess(x),r->{put(x,"process",Domain.validateProcess(r,a(o(x,"path"),"actions")));put(x,"searchVerified",true);save();openSession(x);}));}
@@ -289,6 +289,7 @@ public class MainActivity extends Activity {
         if(!s(row,"turn").isEmpty()){label(l,"场景转折");paragraph(l,s(row,"turn"));}
         label(l,"现实行动");paragraph(l,s(row,"instruction"));muted(l,"完成标准："+s(row,"evidence"));
         if(!s(row,"record").isEmpty())muted(l,"事后记录："+s(row,"record"));
+        if(!s(row,"adjust").isEmpty()){label(l,"遇到同一阻力时");paragraph(l,s(row,"adjust"));}
         label(l,"对应理由");paragraph(l,s(row,"reason"));JSONArray sec=a(row,"secondary");for(int i=0;i<sec.length();i++){JSONObject x=at(sec,i);muted(l,"可共享 → "+name(s(x,"goalId"))+"："+s(x,"action")+"；"+s(x,"reason")+"；证据："+s(x,"evidence"));}}
     void execution(JSONObject x){
         int i=x.optInt("cursor");JSONArray rows=a(x,"mapping");if(i>=rows.length()){review(x);return;}
@@ -296,9 +297,14 @@ public class MainActivity extends Activity {
         JSONArray groupStages=Fusion.stagesOf(x,row),groupActions=Fusion.actionsOf(x,row);
         screen("步骤 "+(i+1)+" / "+rows.length(),name(s(x,"primary"))+"  ·  "+state(x),this::sessions,false);
         LinearLayout summary=card();heading(summary,s(o(x,"path"),"title"));progress(summary,sessionProgress(x));muted(summary,"在触发时刻完成现实行动，并按记录要求留下证据后进入下一步。");
+        if(groupStages.length()>0){
+            JSONObject current=at(groupStages,0);
+            muted(summary,Fusion.curveLabel(current));
+            muted(summary,Fusion.curveTrack(a(x,"process"),s(current,"phase")));
+        }
         if("paused".equals(s(x,"status"))){back=this::sessions;btn(summary,"继续执行",true,()->perform(()->activate(x)));return;}
         LinearLayout c=card();label(c,"角色扮演过程");
-        for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);heading(c,s(stage,"title"));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));}
+        for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);heading(c,s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));}
         for(int j=0;j<groupActions.length();j++){JSONObject action=at(groupActions,j);muted(c,s(action,"id")+" · "+s(action,"action")+" · 障碍："+s(action,"barrier")+" · 训练："+s(action,"capability"));}
         mappingCard(c,row);
         LinearLayout actual=card();heading(actual,"实际完成确认");EditText note=edit(actual,"现实行动证据",s(x,"noteDraft"),s(row,"record").isEmpty()?s(row,"evidence")+"（记录做了什么、结果如何）":s(row,"record"),true);
@@ -689,7 +695,7 @@ public class MainActivity extends Activity {
         profile(Route.GENERAL,"其他兼容接口");
         LinearLayout privacy=card();heading(privacy,"本地隐私");muted(privacy,"历史保存在应用私有目录；关闭系统备份、禁止截图、密钥通过 Android Keystore 加密。AI 请求发送到你选择的外部服务，具体留存规则由服务商决定。");
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.9");
+        muted(privacy,"DesirePath V2.6.10");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){

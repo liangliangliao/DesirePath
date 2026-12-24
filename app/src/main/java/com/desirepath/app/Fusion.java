@@ -5,8 +5,10 @@ import java.util.*;
 import static com.desirepath.app.Jsons.*;
 
 final class Fusion {
-    static final int SCHEMA=2;
+    static final int SCHEMA=3;
     static final String[] MECHANISM_FIELDS={"barrier","capability","doneState"};
+    static final String[] PHASES={"前戏","进入与适应","持续推进","阻力出现","接近高潮","高潮","余韵"};
+    static final String[] GOAL_PHASES={"准备与起步","刚开始的生疏","稳定继续","现实障碍","接近完成最易放弃","完成并取得证据","复盘与巩固"};
 
     static void migrate(JSONObject root){
         if(root==null)return;
@@ -30,6 +32,7 @@ final class Fusion {
             if(missing&&stages.length()==actions.length()){
                 for(int i=0;i<stages.length();i++)put(at(stages,i),"actionIds",arr(s(at(actions,i),"id")));
             }
+            fillStageProgress(stages,actions);
         }
         JSONArray mapping=a(session,"mapping");
         for(int i=0;i<mapping.length();i++)fillMappingRow(at(mapping,i),session,i);
@@ -77,6 +80,117 @@ final class Fusion {
             put(row,"turn",reason.isEmpty()?"场景出现需要把过程转为现实动作的转折":reason);
         if(s(row,"record").trim().isEmpty())
             put(row,"record",evidence.isEmpty()?"完成后立刻写下做了什么、结果如何":"按此标准记录："+evidence);
+        JSONArray paired=arr();
+        for(int i=0;i<actionIds.length();i++){
+            JSONObject action=find(actions,actionIds.optString(i));
+            if(action!=null)paired.put(action);
+        }
+        if(s(row,"adjust").trim().isEmpty()){
+            String barrier=paired.length()>0?s(at(paired,0),"barrier"):"当前行动的现实阻力";
+            put(row,"adjust","遇到与该阶段相同的阻力时，先停下来处理「"+barrier+"」，再继续原来的现实行动");
+        }
+        if(s(row,"phase").trim().isEmpty()&&stageIds.length()>0){
+            JSONObject stage=find(stages,stageIds.optString(0));
+            if(stage!=null){
+                put(row,"phase",s(stage,"phase"));
+                put(row,"goalPhase",s(stage,"goalPhase"));
+            }
+        }
+    }
+    static int phaseIndex(String raw){
+        String phase=normalizePhase(raw);
+        for(int i=0;i<PHASES.length;i++)if(PHASES[i].equals(phase))return i;
+        return -1;
+    }
+    static String normalizePhase(String raw){
+        String text=raw==null?"":raw.trim();
+        if(text.isEmpty())return "";
+        if(text.contains("余韵")||text.contains("复盘"))return "余韵";
+        if(text.contains("接近高潮")||text.contains("边缘"))return "接近高潮";
+        if(text.contains("高潮")||text.contains("射精"))return "高潮";
+        if(text.contains("阻力"))return "阻力出现";
+        if(text.contains("进入")||text.contains("适应"))return "进入与适应";
+        if(text.contains("持续")||text.contains("推进")||text.contains("抽插"))return "持续推进";
+        if(text.contains("前戏")||text.contains("准备")||text.contains("湿润"))return "前戏";
+        for(String phase:PHASES)if(phase.equals(text))return phase;
+        return text;
+    }
+    static String goalPhaseOf(String phase){
+        int i=phaseIndex(phase);
+        return i<0?"":GOAL_PHASES[i];
+    }
+    static String inferPhase(int index,int total){
+        if(total<=1)return PHASES[0];
+        int slot=(int)Math.round(index*6.0/(total-1));
+        return PHASES[Math.max(0,Math.min(6,slot))];
+    }
+    static void fillStageProgress(JSONArray stages,JSONArray actions){
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
+            String phase=normalizePhase(s(stage,"phase"));
+            if(phaseIndex(phase)<0)phase=inferPhase(i,stages.length());
+            put(stage,"phase",phase);
+            put(stage,"goalPhase",goalPhaseOf(phase));
+            if(s(stage,"resistance").trim().isEmpty()&&("阻力出现".equals(phase)||"进入与适应".equals(phase)||"接近高潮".equals(phase))){
+                JSONArray ids=ids(stage,"actionIds","actionId");
+                String barrier="";
+                if(ids.length()>0){
+                    JSONObject action=find(actions,ids.optString(0));
+                    if(action!=null)barrier=s(action,"barrier");
+                }
+                if("进入与适应".equals(phase))
+                    put(stage,"resistance",barrier.isEmpty()?"刚进入时尚未适应，节奏发紧":"刚开始时尚未适应，对应现实阻力："+barrier);
+                else if("接近高潮".equals(phase))
+                    put(stage,"resistance",barrier.isEmpty()?"接近完成时容易松劲或放弃":"接近完成时最容易放弃，对应现实阻力："+barrier);
+                else
+                    put(stage,"resistance",barrier.isEmpty()?"过程中出现紧绷、尚未调整或节奏不对":"过程中出现紧绷、尚未调整或节奏不对，对应现实阻力："+barrier);
+            }
+        }
+    }
+    static void checkPhaseOrder(JSONArray stages,JSONArray actions){
+        int prev=-1;
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
+            String phase=normalizePhase(req(stage,"phase"));
+            int index=phaseIndex(phase);
+            if(index<0)throw new IllegalArgumentException("阶段 "+s(stage,"id")+" 的性爱进程无法识别");
+            if(index<prev)throw new IllegalArgumentException("性爱进程必须向前推进，不能从「"+PHASES[prev]+"」退回「"+phase+"」");
+            prev=index;
+            put(stage,"phase",phase);
+            put(stage,"goalPhase",goalPhaseOf(phase));
+            JSONArray ids=ids(stage,"actionIds","actionId");
+            if(ids.length()>0&&actions.length()>0){
+                int actionIndex=indexOf(actions,ids.optString(0));
+                if(actionIndex>=0){
+                    int expected=phaseIndex(inferPhase(actionIndex,Math.max(actions.length(),1)));
+                    if(Math.abs(index-expected)>3)
+                        throw new IllegalArgumentException("阶段 "+s(stage,"id")+" 的性爱进程与行动进度不在同一条向前曲线上");
+                }
+            }
+            if("阻力出现".equals(phase))req(stage,"resistance");
+        }
+        if(stages.length()>=2){
+            if(phaseIndex(s(at(stages,0),"phase"))>1)
+                throw new IllegalArgumentException("过程应从「前戏」或「进入与适应」开始");
+            if(phaseIndex(s(at(stages,stages.length()-1),"phase"))<5)
+                throw new IllegalArgumentException("过程应推进到「高潮」或「余韵」");
+        }
+    }
+    static String curveLabel(JSONObject stage){
+        String phase=s(stage,"phase"),goal=s(stage,"goalPhase");
+        if(goal.isEmpty())goal=goalPhaseOf(phase);
+        if(phase.isEmpty())return "";
+        return "性爱进程："+phase+"  ·  目标进程："+goal;
+    }
+    static String curveTrack(JSONArray stages,String current){
+        StringBuilder b=new StringBuilder("同一条向前曲线：");
+        int currentIndex=phaseIndex(current);
+        for(int i=0;i<PHASES.length;i++){
+            if(i>0)b.append(" → ");
+            if(i==currentIndex)b.append("【").append(PHASES[i]).append("／").append(GOAL_PHASES[i]).append("】");
+            else b.append(PHASES[i]);
+        }
+        return b.toString();
     }
     static JSONArray ids(JSONObject o,String arrayKey,String singleKey){
         JSONArray raw=o.optJSONArray(arrayKey);
@@ -142,8 +256,10 @@ final class Fusion {
             for(int j=0;j<actionIds.length();j++)actionById(actions,actionIds.optString(j));
             put(stage,"actionIds",actionIds);
             put(stage,"actionId",actionIds.optString(0));
+            req(stage,"phase");
         }
         checkStageCoverage(stages,actions);
+        checkPhaseOrder(stages,actions);
         return stages;
     }
     static void checkStageCoverage(JSONArray stages,JSONArray actions){
@@ -259,7 +375,7 @@ final class Fusion {
                 if(!usedActions.add(aid))throw new IllegalArgumentException("同一行动不能分配给无关分组");
             }
             req(row,"reason");req(row,"instruction");req(row,"evidence");
-            req(row,"trigger");req(row,"turn");req(row,"record");
+            req(row,"trigger");req(row,"turn");req(row,"record");req(row,"adjust");
             JSONArray secondary=a(row,"secondary");
             Set<String> usedGoals=new HashSet<>();
             for(int j=0;j<secondary.length();j++){
@@ -271,6 +387,9 @@ final class Fusion {
             put(row,"secondary",secondary);
             put(row,"stageIds",stageIds);put(row,"actionIds",actionIds);
             put(row,"stageId",stageIds.optString(0));put(row,"actionId",actionIds.optString(0));
+            JSONObject firstStage=stageById(stages,stageIds.optString(0));
+            put(row,"phase",s(firstStage,"phase"));
+            put(row,"goalPhase",s(firstStage,"goalPhase"));
             if(s(row,"id").isEmpty())put(row,"id",s(beat,"id").isEmpty()?"G"+(start+i+1):s(beat,"id"));
         }
         if(start+rows.length()==beatsFromStages(stages,actions).length()||start==0){
@@ -288,7 +407,7 @@ final class Fusion {
         return true;
     }
     static String linkText(JSONObject row){
-        return s(row,"reason")+" "+s(row,"instruction")+" "+s(row,"trigger")+" "+s(row,"turn")+" "+s(row,"record")+" "+s(row,"evidence");
+        return s(row,"reason")+" "+s(row,"instruction")+" "+s(row,"trigger")+" "+s(row,"turn")+" "+s(row,"record")+" "+s(row,"evidence")+" "+s(row,"adjust");
     }
     static int overlap(String text,JSONObject action){
         String hay=Planning.normalize(text);
@@ -331,6 +450,19 @@ final class Fusion {
             int stageScore=0;
             for(int j=0;j<paired.length();j++)stageScore+=overlap(stageText,actionById(actions,paired.optString(j)));
             if(stageScore<=0)throw new IllegalArgumentException("阶段与行动 "+joinIds(paired)+" 的机制没有对上");
+            boolean needsAdjust=false;String resistance="";
+            for(int j=0;j<stageIds.length();j++){
+                JSONObject stage=stageById(stages,stageIds.optString(j));
+                if(!s(stage,"resistance").isEmpty()||"阻力出现".equals(s(stage,"phase"))){
+                    needsAdjust=true;resistance+=" "+s(stage,"resistance");
+                }
+            }
+            if(needsAdjust){
+                String adjust=s(row,"adjust");
+                int adjustScore=0;
+                for(int j=0;j<paired.length();j++)adjustScore+=overlap(adjust,actionById(actions,paired.optString(j)));
+                if(adjustScore<=0)throw new IllegalArgumentException("映射 "+s(row,"id")+" 没有说明遇到同一阻力时如何在现实中调整");
+            }
             for(int k=0;k<actions.length();k++){
                 JSONObject other=at(actions,k);
                 if(contains(paired,s(other,"id")))continue;

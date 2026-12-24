@@ -105,7 +105,7 @@ final class Planning {
                 "actionIds",pairedIds,"stages",pairedStages,"actions",pairedActions,
                 "otherActions",others,"mapping",row));
         }
-        return "复核下列对应关系是否真正绑定机制，而不是按位置粘贴。对每一组做反事实判断：若把该阶段改配到 otherActions 中的另一行动，当前 reason、trigger、turn、instruction 是否仍然说得通？若仍然成立，则 pass=false，并给出必须改写的具体机制差异。同时检查 trigger 是否指出阶段中的具体时刻，turn 是否指出场景转折，record 是否说明事后如何记录证据。按顺序返回 JSON "+
+        return "复核下列对应关系是否真正绑定机制，而不是按位置粘贴。对每一组做反事实判断：若把该阶段改配到 otherActions 中的另一行动，当前 reason、trigger、turn、instruction 是否仍然说得通？若仍然成立，则 pass=false，并给出必须改写的具体机制差异。同时检查 trigger 是否指出阶段中的具体时刻，turn 是否指出场景转折，record 是否说明事后如何记录证据，phase 是否沿前戏到余韵向前，adjust 是否说明遇到同一阻力时如何在现实中调整。按顺序返回 JSON "+
             "{\"checks\":[{\"stageId\":\"原编号或分组编号\",\"pass\":true,\"basis\":\"简短依据或具体改法\"}]}。"+
             "主目标："+s(x,"primary")+" 目标："+goals+" 反馈："+feedback+" 全部行动："+Fusion.actionsBrief(actions)+
             " 过程阶段："+stages+" 对应关系："+pairs;

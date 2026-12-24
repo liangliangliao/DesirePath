@@ -51,7 +51,7 @@ final class ProcessTemplate {
 
         请直接开始描写完整过程，不要解释，不要加免责声明。""";
 
-    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{行动数}}、{{路径}}、{{行动}}、{{机制}}。生成时总会附上所选路径的行动与机制，阶段必须围绕这些机制展开。";
+    static final String HELP="默认模板中的单花括号示例会自动填入。自定义模板支持 {{角色}}、{{身份}}、{{性爱类型}}、{{目标}}、{{场景}}、{{目标/场景}}、{{前戏时长}}、{{姿势数量}}、{{指定姿势}}、{{其他要求}}、{{情绪}}、{{难度}}、{{阶段数}}、{{行动数}}、{{路径}}、{{行动}}、{{机制}}、{{进程}}。生成时总会附上所选路径的行动与机制，阶段必须围绕这些机制展开，并按前戏到余韵向前推进。";
     private static final Pattern SLOT=Pattern.compile("\\{\\{([^{}\\n]+)\\}\\}|\\{([^{}\\n]+)\\}");
     static String resolve(String saved){
         return saved==null||saved.trim().isEmpty()?DEFAULT:saved.trim();
@@ -78,7 +78,7 @@ final class ProcessTemplate {
             "目标",target,"场景",setting,"目标/场景",context,"前戏时长",duration,"姿势数量",positions,
             "指定姿势",names,"其他要求",extra,"情绪",s(params,"emotion"),"难度",s(params,"difficulty"),
             "阶段数",Integer.toString(count),"行动数",Integer.toString(count),"路径",path.toString(),
-            "行动",actionBrief,"机制",mechanismBrief,
+            "行动",actionBrief,"机制",mechanismBrief,"进程",progressBrief(),
             "角色名称，如 JULIA",role,"身份描述，如 AV女优 / 秘书 / 自定义",identity,
             "温柔 / 激烈 / 捆绑 / 支配等",types,"用户输入的目标或场景",context,
             "短/中/长",duration,"数字",positions,"如有",names,"用户补充",extra);
@@ -97,8 +97,19 @@ final class ProcessTemplate {
             "\n所选路径行动与机制：\n"+(actionBrief.isEmpty()?"（当前旅程尚未附带行动）":mechanismBrief)+
             "\n每个阶段必须围绕对应行动的障碍、训练能力和完成态来写，使阶段的情绪弧线与该行动的目的成为同一件事，而不是事后按序号粘贴。"+
             "允许一个行动跨越两个连续阶段，或一个阶段承载两个相邻的小行动；按机制分组，不要为了凑数拆开或合并。阶段数可在 "+min+"–"+max+" 之间。"+
+            "\n性爱进程必须按此顺序向前，不能回退："+progressBrief()+
+            "前戏对应准备与起步，进入与适应对应刚开始的生疏，持续推进对应稳定继续，阻力出现对应拖延、疲惫、分心或自我怀疑等现实障碍，接近高潮对应接近完成时最容易放弃，高潮对应完成并取得证据，余韵对应复盘与巩固。"+
+            "每个阶段必须给出 phase。阻力出现阶段必须写出具体 resistance，例如紧绷、尚未适应或节奏不对，并对应到该行动的真实障碍。"+
             "\n使用 web_search 时只检索通用公开资料，不在搜索词中发送私人数据。"+
-            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"阶段原文\",\"mechanism\":\"该阶段与对应行动共同的机制变化\",\"actionIds\":[\"A1\"]}]}";
+            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"阶段原文\",\"mechanism\":\"该阶段与对应行动共同的机制变化\",\"actionIds\":[\"A1\"],\"phase\":\"前戏\",\"resistance\":\"如有则写出具体阻力\"}]}";
+    }
+    static String progressBrief(){
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<Fusion.PHASES.length;i++){
+            if(i>0)b.append(" → ");
+            b.append(Fusion.PHASES[i]).append("（").append(Fusion.GOAL_PHASES[i]).append("）");
+        }
+        return b.toString();
     }
     static String actionBrief(JSONArray actions){
         StringBuilder b=new StringBuilder();

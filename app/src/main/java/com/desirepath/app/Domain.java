@@ -43,6 +43,7 @@ final class Domain {
                 JSONObject s=at(stages,i);req(s,"title");req(s,"narrative");req(s,"mechanism");
                 put(s,"id","S"+(i+1));put(s,"actionIds",arr(s(at(actions,i),"id")));put(s,"actionId",s(at(actions,i),"id"));
             }
+            Fusion.fillStageProgress(stages,actions);
             return stages;
         }
         return Fusion.validateStages(result,actions);
