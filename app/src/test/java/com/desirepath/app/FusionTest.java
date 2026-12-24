@@ -21,7 +21,7 @@ public class FusionTest {
     }
     JSONObject phased(String title,String narrative,String mechanism,String phase,String... actionIds){
         JSONArray ids=arr();for(String id:actionIds)ids.put(id);
-        JSONObject stage=obj("title",title,"narrative",narrative,"mechanism",mechanism,"actionIds",ids,"phase",phase);
+        JSONObject stage=obj("title",title,"narrative","我把她拉近，呼吸和触碰都还停在这一段场面里，她主动回应，声音和身体都没有离开当下。"+narrative,"mechanism",mechanism,"actionIds",ids,"phase",phase);
         if("阻力出现".equals(phase)||"进入与适应".equals(phase)||"接近高潮".equals(phase))
             put(stage,"resistance","过程中出现紧绷或节奏不对，对应"+mechanism);
         return stage;
@@ -200,6 +200,27 @@ public class FusionTest {
         assertTrue(prompt.contains("前戏"));
         assertTrue(prompt.contains("准备与起步"));
         assertTrue(prompt.contains("不能回退"));
+        assertTrue(prompt.contains("从属于上方模板的写作要求"));
+        assertTrue(prompt.contains("不得改写成对现实目标或现实行动的说明"));
+    }
+    @Test public void explanationNarrativeRejected(){
+        try{
+            Domain.validateProcess(obj("stages",arr(
+                phased("打开","本阶段对应现实行动：打开书并读第一页。用户需要去做这一步。","起步还没开始阅读","前戏","A1"),
+                phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+                phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
+            fail();
+        }catch(IllegalArgumentException expected){
+            assertTrue(expected.getMessage().contains("解释现实行动")||expected.getMessage().contains("角色扮演"));
+        }
+    }
+    @Test public void roleplayNarrativeAccepted(){
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            phased("打开","她把书推到我手里，却先吻上来，前戏还没结束。","起步还没开始阅读","前戏","A1"),
+            phased("坚持","她收紧节奏，不许我中途离开。","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","余韵里她靠着我，要我把刚才的感觉说清楚。","复盘三个要点","余韵","A3"))),sampleActions());
+        assertEquals(3,stages.length());
+        assertFalse(Fusion.looksLikeActionExplanation(s(at(stages,0),"narrative"),sampleActions(),arr("A1")));
     }
     @Test public void auditAsksCounterfactual(){
         JSONArray stages=Domain.validateProcess(obj("stages",arr(

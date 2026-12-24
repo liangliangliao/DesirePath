@@ -302,7 +302,28 @@ final class Fusion {
                 if(overlap(mechanism,action)>0)tied=true;
             }
             if(!tied)throw new IllegalArgumentException("阶段 "+s(stage,"id")+" 未围绕对应行动的机制展开");
+            if(looksLikeActionExplanation(s(stage,"narrative"),actions,ids))
+                throw new IllegalArgumentException("阶段 "+s(stage,"id")+" 的正文读起来像在解释现实行动，而不是角色扮演场面");
         }
+    }
+    static boolean looksLikeActionExplanation(String narrative,JSONArray actions,JSONArray actionIds){
+        String text=narrative==null?"":narrative.trim();
+        if(text.isEmpty())return true;
+        String[] markers={"现实行动","本阶段对应","这一步要完成","目标行动","行动机制是","完成后的状态是",
+            "用户需要去做","对应行动是","阶段目的是完成","请执行以下行动"};
+        int hits=0;
+        for(String marker:markers)if(text.contains(marker))hits++;
+        boolean restatesAction=false;
+        for(int i=0;i<actionIds.length();i++){
+            JSONObject action=find(actions,actionIds.optString(i));
+            if(action==null)continue;
+            String step=s(action,"action").trim();
+            if(!step.isEmpty()&&(text.equals(step)||text.equals("现在去"+step)||text.startsWith("本阶段要求")))
+                restatesAction=true;
+        }
+        if(hits>=2)return true;
+        if(hits>=1&&text.length()<80)return true;
+        return restatesAction&&text.length()<40;
     }
     static JSONArray beatsFromStages(JSONArray stages,JSONArray actions){
         JSONArray beats=arr();

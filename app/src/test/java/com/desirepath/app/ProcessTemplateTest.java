@@ -14,6 +14,9 @@ public class ProcessTemplateTest {
         assertTrue(prompt.contains("actionIds"));
         assertTrue(prompt.contains("前戏"));
         assertTrue(prompt.contains("余韵"));
+        assertTrue(prompt.contains("从属于上方模板的写作要求"));
+        assertTrue(prompt.contains("不得改写成对现实目标或现实行动的说明"));
+        assertTrue(prompt.contains("角色扮演正文"));
     }
     @Test public void blankDefaults(){
         assertEquals(ProcessTemplate.DEFAULT,ProcessTemplate.resolve("  "));
