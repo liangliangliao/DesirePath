@@ -204,13 +204,38 @@ public class FusionTest {
             phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
             phased("两件小事","连续阅读并复盘","坚持二十分钟并复盘三个要点","余韵","A3","A2"))),sampleActions());
         assertEquals("A1",a(at(reversed,0),"actionIds").optString(0));
-        assertEquals("A2",a(at(reversed,0),"actionIds").optString(1));
-        assertEquals("A3",a(at(reversed,1),"actionIds").optString(0));
+        assertEquals("A2",a(at(reversed,1),"actionIds").optString(0));
+        assertEquals("A3",a(at(reversed,1),"actionIds").optString(1));
         JSONArray overflow=Domain.validateProcess(obj("stages",arr(
             phased("前两步","还没开始阅读并坚持","起步还没开始阅读并坚持二十分钟","前戏","A1","A2"),
             phased("收束","写下三个要点","复盘三个要点","余韵","A2","A3"))),sampleActions());
         assertEquals(1,a(at(overflow,1),"actionIds").length());
         assertEquals("A3",a(at(overflow,1),"actionIds").optString(0));
+    }
+    @Test public void repairPrefersOverlapOverPositionalPairing(){
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步读第一页","起步还没开始阅读","前戏","A3"),
+            phased("收束","连续阅读二十分钟并写下三个要点","坚持二十分钟并复盘三个要点","余韵","A1","A2"))),sampleActions());
+        assertEquals(1,a(at(stages,0),"actionIds").length());
+        assertEquals("A1",a(at(stages,0),"actionIds").optString(0));
+        assertEquals("A2",a(at(stages,1),"actionIds").optString(0));
+        assertEquals("A3",a(at(stages,1),"actionIds").optString(1));
+    }
+    @Test public void missingCueIsAcceptedAndCopiedToMapping(){
+        JSONObject withCue=phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1");
+        put(withCue,"cue","先看着我");
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            withCue,
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
+        assertEquals("先看着我",s(at(stages,0),"cue"));
+        assertEquals("",s(at(stages,1),"cue"));
+        JSONObject session=sessionWith(stages,arr());
+        JSONArray rows=arr();
+        for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
+        JSONArray mapped=Planning.validate(obj("mapping",rows),session,0);
+        assertEquals("先看着我",s(at(mapped,0),"cue"));
+        assertTrue(Ai.mappingPrompt(session,arr(),0,"").contains("场景暗号"));
     }
     @Test public void processPromptIncludesMechanisms(){
         JSONObject session=obj("goalTitle","阅读","params",Domain.defaultParams(),"path",obj("title","机制阅读","actions",sampleActions()));

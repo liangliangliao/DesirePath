@@ -101,13 +101,38 @@ final class ProcessTemplate {
             "\n以下补充要求从属于上方模板的写作要求，不能覆盖或替换模板规定的文风、结构和正文。"+
             "每个阶段的 narrative 必须仍是模板所要求的详细角色扮演正文，保持模板中的人称、尺度、场面和过程结构。"+
             "narrative 不得改写成对现实目标或现实行动的说明、解释、步骤清单或机制分析。"+
-            "行动的障碍、训练能力和完成态，以及 phase、resistance，写在对应结构化字段中；场景本身的推进、阻力和转折去体现这些机制，而不是把正文换成目标讲解。"+
+            "行动的障碍、训练能力和完成态，以及 phase、resistance、cue，写在对应结构化字段中；场景本身的推进、阻力和转折去体现这些机制，而不是把正文换成目标讲解。"+
             "允许一个行动跨越两个连续阶段，或一个阶段承载两个相邻的小行动；按机制分组，不要为了凑数拆开或合并。阶段数可在 "+min+"–"+max+" 之间。"+
+            "\n建议阶段骨架（actionIds 必须使用这些行动编号，并保持路径顺序；可按机制把一个行动写成两个连续阶段，或让一个阶段承载两个相邻行动）：\n"+stagePlan(session,actions)+
+            "\n把目标的具体环境、物件和真实心理阻力直接织进角色扮演正文：例如书桌、材料、疲惫、分心、犹豫，要出现在角色的对话、挑逗、触碰和身体场面里。不要只在开头提一次目标名称，也不要把这些内容只写进 mechanism。"+
+            "narrative 仍必须保持模板的第一人称、直白露骨的角色扮演语气，角色均为自愿的虚构成年人。"+
+            "每个阶段的 narrative 要自然写出与所配行动对应的三个节拍：（1）入场：用该目标的场景或行动情境把用户带进这一段；（2）具体阻力：把该行动的 barrier 写成这一刻真实的身体、节奏或情绪摩擦，例如分心、发紧、节奏乱掉、临近结束时想停，并写出角色主动引导或调整过去；（3）完成印记：把 doneState 写成这一段结束时的感官或身体余韵，或角色留下的一句承诺，让用户带着这种感觉去做现实行动。这三个节拍必须仍是角色扮演场面，不能写成步骤清单或目标讲解。"+
             "\n性爱进程必须按此顺序向前，不能回退："+progressBrief()+
             "前戏对应准备与起步，进入与适应对应刚开始的生疏，持续推进对应稳定继续，阻力出现对应拖延、疲惫、分心或自我怀疑等现实障碍，接近高潮对应接近完成时最容易放弃，高潮对应完成并取得证据，余韵对应复盘与巩固。这些对应关系用于安排场面节奏，不用于把 narrative 写成进度说明。"+
             "每个阶段必须给出 phase。阻力出现阶段必须写出具体 resistance，例如紧绷、尚未适应或节奏不对，并对应到该行动的真实障碍。"+
+            "每个阶段尽量给出 cue：角色在关键转折处的一句短台词或动作暗号。缺少 cue 也可以。"+
             worksInstruction(session,searchWorks)+
-            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"按模板写成的角色扮演正文\",\"mechanism\":\"该阶段场面如何体现对应行动机制\",\"actionIds\":[\"A1\"],\"phase\":\"前戏\",\"resistance\":\"如有则写出具体阻力\"}],\"relatedWorks\":[{\"title\":\"作品标题\",\"url\":\"https://...\"}]}";
+            "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"narrative\":\"按模板写成的角色扮演正文\",\"mechanism\":\"该阶段场面如何体现对应行动机制\",\"actionIds\":[\"A1\"],\"phase\":\"前戏\",\"resistance\":\"如有则写出具体阻力\",\"cue\":\"角色在关键转折处的一句短台词或动作暗号\"}],\"relatedWorks\":[{\"title\":\"作品标题\",\"url\":\"https://...\"}]}";
+    }
+    static String stagePlan(JSONObject session,JSONArray actions){
+        StringBuilder plan=new StringBuilder();
+        JSONObject params=o(session,"params");
+        String setting=s(params,"scene").trim();
+        String emotion=s(params,"emotion").trim();
+        plan.append("目标「").append(s(session,"goalTitle")).append("」");
+        if(!setting.isEmpty())plan.append("，场景「").append(setting).append("」");
+        if(!emotion.isEmpty()&&!"未选择".equals(emotion))plan.append("，当前状态「").append(emotion).append("」");
+        plan.append('\n');
+        for(int i=0;i<actions.length();i++){
+            Object raw=actions.opt(i);
+            JSONObject action=raw instanceof JSONObject?copy((JSONObject)raw):obj("action",String.valueOf(raw));
+            Fusion.fillAction(action,i);
+            String phase=Fusion.inferPhase(i,Math.max(actions.length(),1));
+            plan.append(s(action,"id")).append(" · 建议进程 ").append(phase)
+                .append(" · 障碍：").append(s(action,"barrier"))
+                .append(" · 完成：").append(s(action,"doneState")).append('\n');
+        }
+        return plan.toString().trim();
     }
     static String worksInstruction(JSONObject session,boolean searchWorks){
         JSONObject params=o(session,"params");

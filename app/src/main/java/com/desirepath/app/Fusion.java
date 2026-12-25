@@ -100,6 +100,10 @@ final class Fusion {
                 put(row,"goalPhase",s(stage,"goalPhase"));
             }
         }
+        if(s(row,"cue").trim().isEmpty()&&stageIds.length()>0){
+            JSONObject stage=find(stages,stageIds.optString(0));
+            if(stage!=null&&!s(stage,"cue").trim().isEmpty())put(row,"cue",s(stage,"cue").trim());
+        }
     }
     static int phaseIndex(String raw){
         String phase=normalizePhase(raw);
@@ -259,6 +263,7 @@ final class Fusion {
             put(stage,"actionIds",actionIds);
             if(actionIds.length()>0)put(stage,"actionId",actionIds.optString(0));
             if(s(stage,"phase").trim().isEmpty())put(stage,"phase",inferPhase(i,stages.length()));
+            put(stage,"cue",s(stage,"cue").trim());
         }
         if(!coverageHolds(stages,actions))repairActionLinks(stages,actions);
         for(int i=0;i<stages.length();i++){
@@ -311,13 +316,90 @@ final class Fusion {
     static void repairActionLinks(JSONArray stages,JSONArray actions){
         int stageCount=stages.length(),actionCount=actions.length();
         if(stageCount==0||actionCount==0)return;
-        JSONArray plan=plannedActionIds(stageCount,actionCount,actions);
+        JSONArray plan=bestActionPlan(stages,actions);
         for(int i=0;i<stageCount;i++){
             JSONObject stage=at(stages,i);
             JSONArray actionIds=a(at(plan,i),"actionIds");
             put(stage,"actionIds",copy(actionIds));
             put(stage,"actionId",actionIds.optString(0));
         }
+    }
+    static String stageLinkText(JSONObject stage){
+        return s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"resistance")+" "+s(stage,"cue")+" "+s(stage,"narrative");
+    }
+    static int stageActionScore(JSONObject stage,JSONArray actions,String... ids){
+        int score=0;
+        String text=stageLinkText(stage);
+        for(String id:ids)score+=overlap(text,actionById(actions,id));
+        return score;
+    }
+    static JSONArray bestActionPlan(JSONArray stages,JSONArray actions){
+        JSONArray fallback=plannedActionIds(stages.length(),actions.length(),actions);
+        int fallbackScore=planScore(stages,actions,fallback);
+        JSONArray best=searchActionPlan(stages,actions);
+        if(best==null||planScore(stages,actions,best)<fallbackScore)return fallback;
+        if(planScore(stages,actions,best)==fallbackScore)return fallback;
+        return best;
+    }
+    static int planScore(JSONArray stages,JSONArray actions,JSONArray plan){
+        int score=0;
+        for(int i=0;i<plan.length()&&i<stages.length();i++){
+            JSONArray ids=a(at(plan,i),"actionIds");
+            String[] values=new String[ids.length()];
+            for(int j=0;j<ids.length();j++)values[j]=ids.optString(j);
+            score+=stageActionScore(at(stages,i),actions,values);
+        }
+        return score;
+    }
+    static JSONArray searchActionPlan(JSONArray stages,JSONArray actions){
+        int stageCount=stages.length(),actionCount=actions.length();
+        int[][] score=new int[stageCount+1][actionCount+1];
+        int[][] choice=new int[stageCount+1][actionCount+1];
+        for(int i=0;i<=stageCount;i++)for(int j=0;j<=actionCount;j++)score[i][j]=Integer.MIN_VALUE/4;
+        score[stageCount][actionCount]=0;
+        for(int i=stageCount-1;i>=0;i--){
+            for(int j=actionCount-1;j>=0;j--){
+                String first=s(at(actions,j),"id");
+                int one=stageActionScore(at(stages,i),actions,first);
+                if(score[i+1][j+1]>-Integer.MIN_VALUE/8){
+                    score[i][j]=one+score[i+1][j+1];
+                    choice[i][j]=1;
+                }
+                if(i+1<stageCount){
+                    int span=one+stageActionScore(at(stages,i+1),actions,first);
+                    if(score[i+2][j+1]>-Integer.MIN_VALUE/8&&span+score[i+2][j+1]>score[i][j]){
+                        score[i][j]=span+score[i+2][j+1];
+                        choice[i][j]=2;
+                    }
+                }
+                if(j+1<actionCount){
+                    String second=s(at(actions,j+1),"id");
+                    int pair=stageActionScore(at(stages,i),actions,first,second);
+                    if(score[i+1][j+2]>-Integer.MIN_VALUE/8&&pair+score[i+1][j+2]>score[i][j]){
+                        score[i][j]=pair+score[i+1][j+2];
+                        choice[i][j]=3;
+                    }
+                }
+            }
+        }
+        if(score[0][0]<0)return null;
+        JSONArray plan=arr();
+        int i=0,j=0;
+        while(i<stageCount&&j<actionCount){
+            String first=s(at(actions,j),"id");
+            if(choice[i][j]==2){
+                plan.put(obj("actionIds",arr(first)));
+                plan.put(obj("actionIds",arr(first)));
+                i+=2;j+=1;
+            }else if(choice[i][j]==3){
+                plan.put(obj("actionIds",arr(first,s(at(actions,j+1),"id"))));
+                i+=1;j+=2;
+            }else{
+                plan.put(obj("actionIds",arr(first)));
+                i+=1;j+=1;
+            }
+        }
+        return plan.length()==stageCount?plan:null;
     }
     static JSONArray plannedActionIds(int stageCount,int actionCount,JSONArray actions){
         JSONArray plan=arr();
@@ -505,6 +587,7 @@ final class Fusion {
             JSONObject firstStage=stageById(stages,stageIds.optString(0));
             put(row,"phase",s(firstStage,"phase"));
             put(row,"goalPhase",s(firstStage,"goalPhase"));
+            if(s(row,"cue").trim().isEmpty()&&!s(firstStage,"cue").trim().isEmpty())put(row,"cue",s(firstStage,"cue").trim());
             if(s(row,"id").isEmpty())put(row,"id",s(beat,"id").isEmpty()?"G"+(start+i+1):s(beat,"id"));
         }
         if(start+rows.length()==beatsFromStages(stages,actions).length()||start==0){
@@ -560,7 +643,7 @@ final class Fusion {
             String stageText="";
             for(int j=0;j<stageIds.length();j++){
                 JSONObject stage=stageById(stages,stageIds.optString(j));
-                stageText+=" "+s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"narrative");
+                stageText+=" "+s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"cue")+" "+s(stage,"narrative");
             }
             int stageScore=0;
             for(int j=0;j<paired.length();j++)stageScore+=overlap(stageText,actionById(actions,paired.optString(j)));

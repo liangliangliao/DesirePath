@@ -17,6 +17,10 @@ public class ProcessTemplateTest {
         assertTrue(prompt.contains("从属于上方模板的写作要求"));
         assertTrue(prompt.contains("不得改写成对现实目标或现实行动的说明"));
         assertTrue(prompt.contains("角色扮演正文"));
+        assertTrue(prompt.contains("建议阶段骨架"));
+        assertTrue(prompt.contains("织进角色扮演正文"));
+        assertTrue(prompt.contains("完成印记"));
+        assertTrue(prompt.contains("\"cue\""));
         assertTrue(prompt.contains("可以用角色名称"));
         assertFalse(prompt.contains("只检索通用公开资料"));
     }

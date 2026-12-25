@@ -118,4 +118,27 @@ public class ArchiveTest {
         Archive.restoreMapping(x,at(a(x,"mappingHistory"),0));
         assertEquals("作品甲",s(at(a(x,"relatedWorks"),0),"title"));
     }
+    @Test public void cueSurvivesHistoryAndRestore(){
+        JSONObject x=session();
+        JSONObject firstStage=stage("S1","第一版","旧过程正文");
+        put(firstStage,"cue","先看着我");
+        put(x,"process",arr(firstStage));
+        Archive.recordProcess(x,"generate",1);
+        JSONObject mappingRow=mapping("旧行动");
+        put(mappingRow,"cue","先看着我");
+        put(x,"mapping",arr(mappingRow));
+        Archive.recordMapping(x,"map",2);
+        put(x,"process",arr(stage("S1","第二版","新过程正文")));
+        Archive.recordProcess(x,"regenerate",3);
+        JSONObject first=at(a(x,"processHistory"),0);
+        assertEquals("先看着我",s(at(a(first,"process"),0),"cue"));
+        Archive.restoreProcess(x,first);
+        assertEquals("先看着我",s(at(a(x,"process"),0),"cue"));
+        Archive.restoreMapping(x,at(a(x,"mappingHistory"),0));
+        assertEquals("先看着我",s(at(a(x,"mapping"),0),"cue"));
+        JSONObject legacy=session();
+        put(legacy,"process",arr(stage("S1","旧版","没有暗号的旧过程")));
+        Archive.migrate(legacy);
+        assertEquals("没有暗号的旧过程",s(at(a(legacy,"process"),0),"narrative"));
+    }
 }

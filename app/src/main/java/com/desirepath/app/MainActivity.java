@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
                 JSONObject beat=at(beats,i);LinearLayout sc=card();
                 JSONArray groupStages=Fusion.stagesOf(x,beat);
                 heading(sc,"第 "+(i+1)+" 步 · "+Fusion.joinIds(Fusion.ids(beat,"actionIds","actionId")));
-                for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));}
+                for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));if(!s(stage,"cue").isEmpty())muted(sc,"场景暗号："+s(stage,"cue"));}
                 if(i<rows.length())mappingCard(sc,at(rows,i));
             }
             showWorks(x);
@@ -331,6 +331,7 @@ public class MainActivity extends Activity {
         if(row.has("auditIssue"))paragraph(l,"复核建议 · "+s(row,"auditIssue"));
         if(row.has("auditBasis"))muted(l,"AI 复核依据 · "+s(row,"auditBasis"));
         if(row.has("fallback"))muted(l,"遇阻时 · "+s(row,"fallback"));
+        if(!s(row,"cue").isEmpty())muted(l,"场景暗号："+s(row,"cue"));
         if(!s(row,"trigger").isEmpty()){label(l,"触发时刻");paragraph(l,s(row,"trigger"));}
         if(!s(row,"turn").isEmpty()){label(l,"场景转折");paragraph(l,s(row,"turn"));}
         label(l,"现实行动");paragraph(l,s(row,"instruction"));muted(l,"完成标准："+s(row,"evidence"));
@@ -350,7 +351,7 @@ public class MainActivity extends Activity {
         }
         if("paused".equals(s(x,"status"))){back=this::sessions;btn(summary,"继续执行",true,()->perform(()->activate(x)));return;}
         LinearLayout c=card();label(c,"角色扮演过程");
-        for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);heading(c,s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));}
+        for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);heading(c,s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));}
         for(int j=0;j<groupActions.length();j++){JSONObject action=at(groupActions,j);muted(c,s(action,"id")+" · "+s(action,"action")+" · 障碍："+s(action,"barrier")+" · 训练："+s(action,"capability"));}
         mappingCard(c,row);
         LinearLayout actual=card();heading(actual,"实际完成确认");EditText note=edit(actual,"现实行动证据",s(x,"noteDraft"),s(row,"record").isEmpty()?s(row,"evidence")+"（记录做了什么、结果如何）":s(row,"record"),true);
@@ -448,6 +449,7 @@ public class MainActivity extends Activity {
             paragraph(c,s(stage,"narrative"));
             muted(c,"过程机制："+s(stage,"mechanism"));
             if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));
+            if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));
         }
         showWorks(item);
         JSONArray mappings=a(x,"mappingHistory");
@@ -477,6 +479,7 @@ public class MainActivity extends Activity {
             if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));
             paragraph(c,s(stage,"narrative"));
             muted(c,"过程机制："+s(stage,"mechanism"));
+            if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));
         }
         JSONObject works=item;
         if(!item.has("relatedWorks")&&!processId.isEmpty()){
@@ -888,7 +891,7 @@ public class MainActivity extends Activity {
             applyScreenshotPolicy();
         }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.17");
+        muted(privacy,"DesirePath V2.6.18");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}
