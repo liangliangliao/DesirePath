@@ -239,6 +239,55 @@ public class FusionTest {
         assertTrue(Ai.mappingPrompt(session,arr(),0,"").contains("从整段旅程把握联系"));
         assertTrue(Ai.mappingPrompt(session,arr(),0,"").contains("已定机制分组"));
     }
+    JSONObject analogy(String trait,String setback,String breakthrough){
+        return obj("sharedTrait",trait,"effort","现实起步对应慢慢进入","setback",setback,"breakthrough",breakthrough,"payoff","读完第一页对应身体松开");
+    }
+    @Test public void analogyIsOptionalAndKeptWhenPresent(){
+        JSONObject withAnalogy=phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1");
+        put(withAnalogy,"analogy",obj("sharedTrait","还没开始时的生疏","effort","","setback","还没开始阅读，节奏发涩","breakthrough","先停下来重新适应再继续起步","payoff",""));
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            withAnalogy,
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
+        JSONObject kept=o(at(stages,0),"analogy");
+        assertEquals("还没开始时的生疏",s(kept,"sharedTrait"));
+        assertEquals("还没开始阅读，节奏发涩",s(kept,"setback"));
+        assertFalse(kept.has("effort"));
+        assertFalse(at(stages,1).has("analogy"));
+        JSONObject session=sessionWith(stages,arr());
+        JSONArray rows=arr();
+        for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
+        JSONArray mapped=Planning.validate(obj("mapping",rows),session,0);
+        assertEquals("还没开始时的生疏",s(o(at(mapped,0),"analogy"),"sharedTrait"));
+        String prompt=Ai.mappingPrompt(session,arr(),0,"");
+        assertTrue(prompt.contains("sharedTrait"));
+        assertTrue(prompt.contains("还没开始时的生疏"));
+        assertTrue(prompt.contains("setback 如何转到 breakthrough"));
+    }
+    @Test public void analogyHelpsRepairActionLinks(){
+        JSONObject first=phased("场面甲","场面还停在进入之前","场面推进","前戏","A3");
+        put(first,"analogy",analogy("还没开始阅读所以要先起步","还没开始阅读","先打开书并读第一页"));
+        JSONObject second=phased("场面乙","场面继续往前","场面推进","余韵","A1","A2");
+        put(second,"analogy",obj("sharedTrait","坚持二十分钟并写下三个要点","effort","连续阅读二十分钟","setback","容易中途放下","breakthrough","读完却没有留下理解时先写下要点","payoff","完成二十分钟阅读并留下三条要点记录"));
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(first,second)),sampleActions());
+        assertEquals("A1",a(at(stages,0),"actionIds").optString(0));
+        assertEquals("A2",a(at(stages,1),"actionIds").optString(0));
+        assertEquals("A3",a(at(stages,1),"actionIds").optString(1));
+    }
+    @Test public void legacySessionWithoutAnalogyStillMigrates(){
+        JSONObject root=Domain.initial();
+        JSONObject path=obj("title","旧路径","actions",arr(obj("id","A1","action","读书","evidence","笔记"),obj("id","A2","action","复述","evidence","口述"),obj("id","A3","action","检查","evidence","清单")));
+        JSONObject session=obj("path",path,"process",arr(
+            obj("id","S1","title","准备","narrative","准备阶段","mechanism","准备"),
+            obj("id","S2","title","过程","narrative","过程阶段","mechanism","持续"),
+            obj("id","S3","title","收束","narrative","收束阶段","mechanism","反馈")),
+            "mapping",arr(),"cursor",0,"logs",arr());
+        a(root,"sessions").put(session);
+        Fusion.migrate(root);
+        JSONObject migrated=at(a(root,"sessions"),0);
+        assertFalse(at(a(migrated,"process"),0).has("analogy"));
+        assertEquals("准备阶段",s(at(a(migrated,"process"),0),"narrative"));
+    }
     @Test public void mappingAcceptsLooseStageAndActionIds(){
         JSONArray stages=Domain.validateProcess(obj("stages",arr(
             phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),

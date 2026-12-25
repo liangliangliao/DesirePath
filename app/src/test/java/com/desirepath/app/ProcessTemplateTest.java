@@ -21,6 +21,11 @@ public class ProcessTemplateTest {
         assertTrue(prompt.contains("织进角色扮演正文"));
         assertTrue(prompt.contains("完成印记"));
         assertTrue(prompt.contains("\"cue\""));
+        assertTrue(prompt.contains("\"analogy\""));
+        assertTrue(prompt.contains("sharedTrait"));
+        assertTrue(prompt.contains("先写 analogy，再写 narrative"));
+        assertTrue(prompt.indexOf("\"analogy\"")<prompt.indexOf("\"narrative\":\"按模板写成的角色扮演正文\""));
+        assertTrue(prompt.contains("不得改成目标讲解"));
         assertTrue(prompt.contains("可以用角色名称"));
         assertFalse(prompt.contains("只检索通用公开资料"));
     }

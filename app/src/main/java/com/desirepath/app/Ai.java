@@ -23,7 +23,9 @@ final class Ai {
             JSONArray stageBrief=arr(),actionBrief=arr();
             for(int j=0;j<stages.length();j++){
                 JSONObject stage=at(stages,j);
-                stageBrief.put(obj("id",s(stage,"id"),"phase",s(stage,"phase"),"cue",s(stage,"cue"),"mechanism",s(stage,"mechanism"),"resistance",s(stage,"resistance")));
+                JSONObject brief=obj("id",s(stage,"id"),"phase",s(stage,"phase"),"cue",s(stage,"cue"),"mechanism",s(stage,"mechanism"),"resistance",s(stage,"resistance"));
+                if(Fusion.hasAnalogy(stage))put(brief,"analogy",o(stage,"analogy"));
+                stageBrief.put(brief);
             }
             for(int j=0;j<actions.length();j++){
                 JSONObject action=at(actions,j);
@@ -43,6 +45,7 @@ final class Ai {
         return "机制分组已经给定。每组必须原样保留下面的 id、stageIds、actionIds，不要重新发明阶段和行动的配对，也不要按序号另配。"+
             "请从整段旅程把握联系：说明这一组如何承接上一组、如何交给下一组，阶段里的 cue 和场景转折如何顺到现实行动，以及阻力如何沿着整条路径传递。"+
             "理由仍须说明该阶段的情绪弧线如何对应这些行动要克服的障碍、要训练的能力和完成后的状态；若把阶段改配到其他行动，理由应不再成立。可以提到整体目标和前后阶段，但必须写清当前这一组自己的行动。"+
+            "若阶段带有 analogy，reason 要写出 sharedTrait，也就是这一步现实行动与这段戏的底层同构；turn 要写出 setback 如何转到 breakthrough；adjust 要沿用同一组挫折到破局的调整，不能只写表面道具。"+
             "trigger 写明阶段进行到哪一个具体时刻开始做现实行动；turn 写明场景中的转折；record 写明事后如何记录证据。若阶段带有 cue（场景暗号），trigger 或 turn 要引用这句台词或动作，作为用户开始现实行动的锚点。adjust 写明过程中出现紧绷、尚未适应或节奏不对时，用户在现实中如何针对该行动的真实障碍进行调整，不能只描写阻力。instruction、evidence、pace、fallback 均为非空字符串。"+
             "每组还要写明 phase（性爱进程）和 goalPhase（对应的目标进程），并与阶段保持一致。"+
             "仅同一证据可共享时列出次要目标。secondary 无匹配时为 []，每项含 goalId、action、reason、evidence。返回单个 JSON 对象，键 mapping 对应数组。"+

@@ -82,6 +82,17 @@ final class Archive {
         }
         put(session,"processHistory",processHistory(session));
         put(session,"mappingHistory",mappingHistory(session));
+        fillHistoryAnalogies(processHistory(session));
+        fillHistoryAnalogies(mappingHistory(session));
+    }
+    static void fillHistoryAnalogies(JSONArray history){
+        for(int i=0;i<history.length();i++){
+            JSONObject record=at(history,i);
+            JSONArray process=a(record,"process");
+            for(int j=0;j<process.length();j++)Fusion.fillAnalogy(at(process,j));
+            JSONArray mapping=a(record,"mapping");
+            for(int j=0;j<mapping.length();j++)Fusion.fillAnalogy(at(mapping,j));
+        }
     }
     static void appendMigratedMapping(JSONObject session,JSONArray mapping,String reason,long time){
         JSONArray history=mappingHistory(session);

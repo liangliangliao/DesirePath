@@ -44,6 +44,7 @@ final class Domain {
                 put(s,"id","S"+(i+1));put(s,"actionIds",arr(s(at(actions,i),"id")));put(s,"actionId",s(at(actions,i),"id"));
             }
             Fusion.fillStageProgress(stages,actions);
+            for(int i=0;i<stages.length();i++)Fusion.fillAnalogy(at(stages,i));
             return stages;
         }
         return Fusion.validateStages(result,actions);

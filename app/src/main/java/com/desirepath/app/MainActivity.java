@@ -49,6 +49,23 @@ public class MainActivity extends Activity {
     void paragraph(LinearLayout l,String s){if(!s.isEmpty())add(l,txt(s,15,WHITE,false),10);}
     void muted(LinearLayout l,String s){add(l,txt(s,13,MUTED,false),10);}
     void heading(LinearLayout l,String s){add(l,txt(s,21,WHITE,true),10);}
+    void showAnalogy(LinearLayout l,JSONObject stage){
+        if(!Fusion.hasAnalogy(stage))return;
+        JSONObject analogy=o(stage,"analogy");
+        label(l,"同构类比");
+        if(!s(analogy,"sharedTrait").isEmpty())muted(l,"共同特点："+s(analogy,"sharedTrait"));
+        if(!s(analogy,"effort").isEmpty())muted(l,"努力 ↔ "+s(analogy,"effort"));
+        if(!s(analogy,"setback").isEmpty())muted(l,"挫折 ↔ "+s(analogy,"setback"));
+        if(!s(analogy,"breakthrough").isEmpty())muted(l,"破局 ↔ "+s(analogy,"breakthrough"));
+        if(!s(analogy,"payoff").isEmpty())muted(l,"回报 ↔ "+s(analogy,"payoff"));
+    }
+    void showAnalogyRecall(LinearLayout l,JSONObject source){
+        JSONObject analogy=source==null?null:source.optJSONObject("analogy");
+        if(analogy==null||(!Fusion.hasAnalogy(source)&&s(analogy,"sharedTrait").isEmpty()&&s(analogy,"setback").isEmpty()&&s(analogy,"breakthrough").isEmpty()))return;
+        if(!s(analogy,"sharedTrait").isEmpty())muted(l,"共同特点："+s(analogy,"sharedTrait"));
+        if(!s(analogy,"setback").isEmpty())muted(l,"挫折 ↔ "+s(analogy,"setback"));
+        if(!s(analogy,"breakthrough").isEmpty())muted(l,"破局 ↔ "+s(analogy,"breakthrough"));
+    }
     LinearLayout card(){LinearLayout l=vertical();l.setPadding(dp(16),dp(16),dp(16),dp(14));l.setBackground(shape(PANEL,18));add(body,l,12);return l;}
     Button button(String text,boolean accent,Runnable action){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setTextColor(accent?BG:WHITE);b.setBackground(shape(accent?GOLD:PANEL2,13));b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setMinHeight(dp(48));b.setOnClickListener(v->action.run());return b;}
     void btn(LinearLayout l,String s,boolean accent,Runnable r){add(l,button(s,accent,r),9);}
@@ -241,7 +258,7 @@ public class MainActivity extends Activity {
                 JSONObject beat=at(beats,i);LinearLayout sc=card();
                 JSONArray groupStages=Fusion.stagesOf(x,beat);
                 heading(sc,"第 "+(i+1)+" 步 · "+Fusion.joinIds(Fusion.ids(beat,"actionIds","actionId")));
-                for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));if(!s(stage,"cue").isEmpty())muted(sc,"场景暗号："+s(stage,"cue"));}
+                for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);label(sc,s(stage,"id")+" · "+s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(sc,Fusion.curveLabel(stage));paragraph(sc,s(stage,"narrative"));showAnalogy(sc,stage);muted(sc,"过程机制："+s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(sc,"过程阻力："+s(stage,"resistance"));if(!s(stage,"cue").isEmpty())muted(sc,"场景暗号："+s(stage,"cue"));}
                 if(i<rows.length())mappingCard(sc,at(rows,i));
             }
             showWorks(x);
@@ -332,6 +349,7 @@ public class MainActivity extends Activity {
         if(row.has("auditBasis"))muted(l,"AI 复核依据 · "+s(row,"auditBasis"));
         if(row.has("fallback"))muted(l,"遇阻时 · "+s(row,"fallback"));
         if(!s(row,"cue").isEmpty())muted(l,"场景暗号："+s(row,"cue"));
+        showAnalogyRecall(l,row);
         if(!s(row,"trigger").isEmpty()){label(l,"触发时刻");paragraph(l,s(row,"trigger"));}
         if(!s(row,"turn").isEmpty()){label(l,"场景转折");paragraph(l,s(row,"turn"));}
         label(l,"现实行动");paragraph(l,s(row,"instruction"));muted(l,"完成标准："+s(row,"evidence"));
@@ -351,8 +369,9 @@ public class MainActivity extends Activity {
         }
         if("paused".equals(s(x,"status"))){back=this::sessions;btn(summary,"继续执行",true,()->perform(()->activate(x)));return;}
         LinearLayout c=card();label(c,"角色扮演过程");
-        for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);heading(c,s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));paragraph(c,s(stage,"narrative"));muted(c,s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));}
+        for(int j=0;j<groupStages.length();j++){JSONObject stage=at(groupStages,j);heading(c,s(stage,"title"));if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));paragraph(c,s(stage,"narrative"));showAnalogy(c,stage);muted(c,s(stage,"mechanism"));if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));}
         for(int j=0;j<groupActions.length();j++){JSONObject action=at(groupActions,j);muted(c,s(action,"id")+" · "+s(action,"action")+" · 障碍："+s(action,"barrier")+" · 训练："+s(action,"capability"));}
+        if(groupStages.length()>0)Fusion.copyAnalogy(row,at(groupStages,0));
         mappingCard(c,row);
         LinearLayout actual=card();heading(actual,"实际完成确认");EditText note=edit(actual,"现实行动证据",s(x,"noteDraft"),s(row,"record").isEmpty()?s(row,"evidence")+"（记录做了什么、结果如何）":s(row,"record"),true);
         JSONArray sec=a(row,"secondary");LinkedHashMap<String,CheckBox> confirmations=new LinkedHashMap<>();
@@ -447,6 +466,7 @@ public class MainActivity extends Activity {
             heading(c,s(stage,"id")+" · "+s(stage,"title"));
             if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));
             paragraph(c,s(stage,"narrative"));
+            showAnalogy(c,stage);
             muted(c,"过程机制："+s(stage,"mechanism"));
             if(!s(stage,"resistance").isEmpty())muted(c,"过程阻力："+s(stage,"resistance"));
             if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));
@@ -478,6 +498,7 @@ public class MainActivity extends Activity {
             heading(c,s(stage,"id")+" · "+s(stage,"title"));
             if(!Fusion.curveLabel(stage).isEmpty())muted(c,Fusion.curveLabel(stage));
             paragraph(c,s(stage,"narrative"));
+            showAnalogy(c,stage);
             muted(c,"过程机制："+s(stage,"mechanism"));
             if(!s(stage,"cue").isEmpty())muted(c,"场景暗号："+s(stage,"cue"));
         }
@@ -491,6 +512,11 @@ public class MainActivity extends Activity {
         for(int i=0;i<rows.length();i++){
             JSONObject row=at(rows,i);LinearLayout c=card();
             heading(c,"第 "+(i+1)+" 步 · "+Fusion.joinIds(Fusion.ids(row,"actionIds","actionId")));
+            JSONArray rowStages=Fusion.ids(row,"stageIds","stageId");
+            if(rowStages.length()>0){
+                JSONObject paired=find(stages,rowStages.optString(0));
+                if(paired!=null)Fusion.copyAnalogy(row,paired);
+            }
             mappingCard(c,row);
         }
     }
@@ -891,7 +917,7 @@ public class MainActivity extends Activity {
             applyScreenshotPolicy();
         }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.20");
+        muted(privacy,"DesirePath V2.6.21");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}

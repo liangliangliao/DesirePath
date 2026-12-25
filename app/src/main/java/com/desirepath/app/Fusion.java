@@ -8,6 +8,7 @@ import static com.desirepath.app.Jsons.*;
 final class Fusion {
     static final int SCHEMA=5;
     static final String[] MECHANISM_FIELDS={"barrier","capability","doneState"};
+    static final String[] ANALOGY_FIELDS={"sharedTrait","effort","setback","breakthrough","payoff"};
     static final String[] PHASES={"前戏","进入与适应","持续推进","阻力出现","接近高潮","高潮","余韵"};
     static final String[] GOAL_PHASES={"准备与起步","刚开始的生疏","稳定继续","现实障碍","接近完成最易放弃","完成并取得证据","复盘与巩固"};
 
@@ -34,6 +35,7 @@ final class Fusion {
                 for(int i=0;i<stages.length();i++)put(at(stages,i),"actionIds",arr(s(at(actions,i),"id")));
             }
             fillStageProgress(stages,actions);
+            for(int i=0;i<stages.length();i++)fillAnalogy(at(stages,i));
         }
         JSONArray mapping=a(session,"mapping");
         for(int i=0;i<mapping.length();i++)fillMappingRow(at(mapping,i),session,i);
@@ -104,6 +106,50 @@ final class Fusion {
             JSONObject stage=find(stages,stageIds.optString(0));
             if(stage!=null&&!s(stage,"cue").trim().isEmpty())put(row,"cue",s(stage,"cue").trim());
         }
+        if(stageIds.length()>0){
+            JSONObject stage=find(stages,stageIds.optString(0));
+            if(stage!=null)copyAnalogy(row,stage);
+        }
+    }
+    static void fillAnalogy(JSONObject stage){
+        if(stage==null)return;
+        JSONObject raw=stage.optJSONObject("analogy");
+        if(raw==null){
+            if(stage.has("analogy"))stage.remove("analogy");
+            return;
+        }
+        JSONObject kept=obj();
+        for(String field:ANALOGY_FIELDS){
+            String value=s(raw,field).trim();
+            if(!value.isEmpty())put(kept,field,value);
+        }
+        if(kept.length()==0)stage.remove("analogy");
+        else put(stage,"analogy",kept);
+    }
+    static boolean hasAnalogy(JSONObject stage){
+        if(stage==null)return false;
+        JSONObject analogy=stage.optJSONObject("analogy");
+        if(analogy==null)return false;
+        for(String field:ANALOGY_FIELDS)if(!s(analogy,field).trim().isEmpty())return true;
+        return false;
+    }
+    static String analogyText(JSONObject stage){
+        if(stage==null)return "";
+        JSONObject analogy=stage.optJSONObject("analogy");
+        if(analogy==null)return "";
+        StringBuilder text=new StringBuilder();
+        for(String field:ANALOGY_FIELDS){
+            String value=s(analogy,field).trim();
+            if(!value.isEmpty())text.append(' ').append(value);
+        }
+        return text.toString();
+    }
+    static void copyAnalogy(JSONObject row,JSONObject stage){
+        if(row==null||stage==null)return;
+        fillAnalogy(stage);
+        if(!hasAnalogy(stage))return;
+        if(row.optJSONObject("analogy")==null)put(row,"analogy",copy(o(stage,"analogy")));
+        else fillAnalogy(row);
     }
     static int phaseIndex(String raw){
         String phase=normalizePhase(raw);
@@ -264,6 +310,7 @@ final class Fusion {
             if(actionIds.length()>0)put(stage,"actionId",actionIds.optString(0));
             if(s(stage,"phase").trim().isEmpty())put(stage,"phase",inferPhase(i,stages.length()));
             put(stage,"cue",s(stage,"cue").trim());
+            fillAnalogy(stage);
         }
         if(!coverageHolds(stages,actions))repairActionLinks(stages,actions);
         for(int i=0;i<stages.length();i++){
@@ -325,7 +372,7 @@ final class Fusion {
         }
     }
     static String stageLinkText(JSONObject stage){
-        return s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"resistance")+" "+s(stage,"cue")+" "+s(stage,"narrative");
+        return s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"resistance")+" "+s(stage,"cue")+" "+analogyText(stage)+" "+s(stage,"narrative");
     }
     static int stageActionScore(JSONObject stage,JSONArray actions,String... ids){
         int score=0;
@@ -427,7 +474,7 @@ final class Fusion {
     }
     static void bindMechanism(JSONObject stage,JSONArray actions,JSONArray actionIds){
         String mechanism=s(stage,"mechanism");
-        String tied=Planning.normalize(mechanism+" "+s(stage,"title"));
+        String tied=Planning.normalize(mechanism+" "+s(stage,"title")+analogyText(stage));
         boolean ok=false;
         StringBuilder extra=new StringBuilder();
         for(int i=0;i<actionIds.length();i++){
@@ -470,7 +517,7 @@ final class Fusion {
         for(int i=0;i<stages.length();i++){
             JSONObject stage=at(stages,i);
             JSONArray ids=ids(stage,"actionIds","actionId");
-            String mechanism=Planning.normalize(s(stage,"mechanism")+" "+s(stage,"title"));
+            String mechanism=Planning.normalize(s(stage,"mechanism")+" "+s(stage,"title")+analogyText(stage));
             boolean tied=false;
             for(int j=0;j<ids.length();j++){
                 JSONObject action=actionById(actions,ids.optString(j));
@@ -583,6 +630,7 @@ final class Fusion {
             put(row,"phase",s(firstStage,"phase"));
             put(row,"goalPhase",s(firstStage,"goalPhase"));
             if(s(row,"cue").trim().isEmpty()&&!s(firstStage,"cue").trim().isEmpty())put(row,"cue",s(firstStage,"cue").trim());
+            copyAnalogy(row,firstStage);
             put(row,"id",s(beat,"id").isEmpty()?"G"+(start+i+1):s(beat,"id"));
         }
         if(start+rows.length()==beatsFromStages(stages,actions).length()||start==0){
@@ -650,7 +698,7 @@ final class Fusion {
         JSONArray stages=stagesOf(session,beat),actions=actionsOf(session,beat);
         for(int i=0;i<stages.length();i++){
             JSONObject stage=at(stages,i);
-            text.append(' ').append(s(stage,"title")).append(' ').append(s(stage,"mechanism")).append(' ').append(s(stage,"cue"));
+            text.append(' ').append(s(stage,"title")).append(' ').append(s(stage,"mechanism")).append(' ').append(s(stage,"cue")).append(analogyText(stage));
         }
         for(int i=0;i<actions.length();i++)text.append(' ').append(mechanismText(at(actions,i)));
         return text.toString();
@@ -740,7 +788,7 @@ final class Fusion {
             String stageText="";
             for(int j=0;j<stageIds.length();j++){
                 JSONObject stage=stageById(stages,stageIds.optString(j));
-                stageText+=" "+s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"cue")+" "+s(stage,"narrative");
+                stageText+=" "+s(stage,"title")+" "+s(stage,"mechanism")+" "+s(stage,"cue")+analogyText(stage)+" "+s(stage,"narrative");
             }
             int stageScore=0;
             for(int j=0;j<paired.length();j++)stageScore+=overlap(stageText,actionById(actions,paired.optString(j)));

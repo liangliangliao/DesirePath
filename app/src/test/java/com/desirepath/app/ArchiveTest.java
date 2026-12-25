@@ -141,4 +141,28 @@ public class ArchiveTest {
         Archive.migrate(legacy);
         assertEquals("没有暗号的旧过程",s(at(a(legacy,"process"),0),"narrative"));
     }
+    @Test public void analogySurvivesHistoryAndRestore(){
+        JSONObject x=session();
+        JSONObject firstStage=stage("S1","第一版","旧过程正文");
+        put(firstStage,"analogy",obj("sharedTrait","还没开始时的生疏","effort","慢慢进入","setback","节奏发涩","breakthrough","先停下来再继续","payoff","身体松开"));
+        put(x,"process",arr(firstStage));
+        Archive.recordProcess(x,"generate",1);
+        JSONObject mappingRow=mapping("旧行动");
+        put(mappingRow,"analogy",obj("sharedTrait","还没开始时的生疏","setback","节奏发涩","breakthrough","先停下来再继续"));
+        put(x,"mapping",arr(mappingRow));
+        Archive.recordMapping(x,"map",2);
+        put(x,"process",arr(stage("S1","第二版","新过程正文")));
+        Archive.recordProcess(x,"regenerate",3);
+        JSONObject first=at(a(x,"processHistory"),0);
+        assertEquals("还没开始时的生疏",s(o(at(a(first,"process"),0),"analogy"),"sharedTrait"));
+        Archive.restoreProcess(x,first);
+        assertEquals("节奏发涩",s(o(at(a(x,"process"),0),"analogy"),"setback"));
+        Archive.restoreMapping(x,at(a(x,"mappingHistory"),0));
+        assertEquals("先停下来再继续",s(o(at(a(x,"mapping"),0),"analogy"),"breakthrough"));
+        JSONObject legacy=session();
+        put(legacy,"process",arr(stage("S1","旧版","没有类比的旧过程")));
+        Archive.migrate(legacy);
+        assertFalse(at(a(legacy,"process"),0).has("analogy"));
+        assertEquals("没有类比的旧过程",s(at(a(legacy,"process"),0),"narrative"));
+    }
 }
