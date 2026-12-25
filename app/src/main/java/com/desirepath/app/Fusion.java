@@ -544,6 +544,7 @@ final class Fusion {
         JSONArray beats=remainingBeats(session,start);
         JSONArray stages=a(session,"process"),actions=a(o(session,"path"),"actions");
         bounded(rows,beats.length(),beats.length(),"映射");
+        rows=alignMappingRows(rows,beats,session);
         Set<String> usedStages=new HashSet<>(),usedActions=new HashSet<>();
         for(int i=0;i<start;i++){
             JSONObject prev=at(a(session,"mapping"),i);
@@ -553,14 +554,8 @@ final class Fusion {
         }
         for(int i=0;i<rows.length();i++){
             JSONObject row=at(rows,i),beat=at(beats,i);
-            JSONArray stageIds=ids(row,"stageIds","stageId");
-            JSONArray actionIds=ids(row,"actionIds","actionId");
-            if(stageIds.length()==0)stageIds=ids(beat,"stageIds","stageId");
-            if(actionIds.length()==0)actionIds=ids(beat,"actionIds","actionId");
-            if(!same(stageIds,ids(beat,"stageIds","stageId")))
-                throw new IllegalArgumentException("映射阶段必须按机制分组，不可按位置硬配");
-            if(!same(actionIds,ids(beat,"actionIds","actionId")))
-                throw new IllegalArgumentException("映射行动必须对应当前机制分组");
+            JSONArray stageIds=ids(beat,"stageIds","stageId");
+            JSONArray actionIds=ids(beat,"actionIds","actionId");
             if(!validShape(stageIds.length(),actionIds.length()))
                 throw new IllegalArgumentException("映射只允许一阶段一行动、一行动跨两阶段，或一阶段两行动");
             for(int j=0;j<stageIds.length();j++){
@@ -588,13 +583,115 @@ final class Fusion {
             put(row,"phase",s(firstStage,"phase"));
             put(row,"goalPhase",s(firstStage,"goalPhase"));
             if(s(row,"cue").trim().isEmpty()&&!s(firstStage,"cue").trim().isEmpty())put(row,"cue",s(firstStage,"cue").trim());
-            if(s(row,"id").isEmpty())put(row,"id",s(beat,"id").isEmpty()?"G"+(start+i+1):s(beat,"id"));
+            put(row,"id",s(beat,"id").isEmpty()?"G"+(start+i+1):s(beat,"id"));
         }
         if(start+rows.length()==beatsFromStages(stages,actions).length()||start==0){
             if(usedStages.size()!=stages.length()||usedActions.size()!=actions.length())
                 throw new IllegalArgumentException("映射必须覆盖全部阶段与行动");
         }
         return rows;
+    }
+    static JSONArray alignMappingRows(JSONArray rows,JSONArray beats,JSONObject session){
+        JSONArray stages=a(session,"process"),actions=a(o(session,"path"),"actions");
+        JSONObject[] matched=new JSONObject[beats.length()];
+        boolean[] used=new boolean[rows.length()];
+        for(int b=0;b<beats.length();b++){
+            JSONObject beat=at(beats,b);
+            int found=-1;
+            for(int i=0;i<rows.length();i++){
+                if(used[i])continue;
+                if(normalizeGroupId(s(at(rows,i),"id")).equals(normalizeGroupId(s(beat,"id")))){found=i;break;}
+            }
+            if(found<0){
+                for(int i=0;i<rows.length();i++){
+                    if(used[i])continue;
+                    JSONObject row=at(rows,i);
+                    if(sameSet(normalizeStageIds(ids(row,"stageIds","stageId"),stages),ids(beat,"stageIds","stageId"))
+                        ||sameSet(normalizeActionIds(ids(row,"actionIds","actionId"),actions),ids(beat,"actionIds","actionId"))){
+                        found=i;break;
+                    }
+                }
+            }
+            if(found>=0){matched[b]=at(rows,found);used[found]=true;}
+        }
+        for(int b=0;b<beats.length();b++){
+            if(matched[b]!=null)continue;
+            int best=-1,bestScore=-1;
+            JSONObject beat=at(beats,b);
+            String beatText=beatText(session,beat);
+            for(int i=0;i<rows.length();i++){
+                if(used[i])continue;
+                int score=overlap(linkText(at(rows,i))+" "+s(at(rows,i),"instruction"),actionById(actions,ids(beat,"actionIds","actionId").optString(0)));
+                score+=grams(Planning.normalize(linkText(at(rows,i))),Planning.normalize(beatText));
+                if(score>bestScore){bestScore=score;best=i;}
+            }
+            if(best<0){
+                for(int i=0;i<rows.length();i++)if(!used[i]){best=i;break;}
+            }
+            if(best>=0){matched[b]=at(rows,best);used[best]=true;}
+        }
+        JSONArray aligned=arr();
+        for(int b=0;b<beats.length();b++){
+            if(matched[b]==null)throw new IllegalArgumentException("映射缺少分组 "+s(at(beats,b),"id"));
+            JSONObject row=matched[b],beat=at(beats,b);
+            JSONArray stageIds=ids(beat,"stageIds","stageId");
+            JSONArray actionIds=ids(beat,"actionIds","actionId");
+            put(row,"stageIds",copy(stageIds));
+            put(row,"actionIds",copy(actionIds));
+            put(row,"stageId",stageIds.optString(0));
+            put(row,"actionId",actionIds.optString(0));
+            put(row,"id",s(beat,"id"));
+            aligned.put(row);
+        }
+        return aligned;
+    }
+    static String beatText(JSONObject session,JSONObject beat){
+        StringBuilder text=new StringBuilder();
+        JSONArray stages=stagesOf(session,beat),actions=actionsOf(session,beat);
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
+            text.append(' ').append(s(stage,"title")).append(' ').append(s(stage,"mechanism")).append(' ').append(s(stage,"cue"));
+        }
+        for(int i=0;i<actions.length();i++)text.append(' ').append(mechanismText(at(actions,i)));
+        return text.toString();
+    }
+    static JSONArray normalizeStageIds(JSONArray raw,JSONArray stages){
+        JSONArray out=arr();
+        for(int i=0;i<raw.length();i++){
+            String id=resolveStageId(stages,raw.optString(i));
+            if(!id.isEmpty()&&!contains(out,id))out.put(id);
+        }
+        return out;
+    }
+    static String resolveStageId(JSONArray stages,String raw){
+        String value=raw==null?"":raw.trim();
+        if(value.isEmpty())return "";
+        if(indexOf(stages,value)>=0)return value;
+        String upper=value.toUpperCase(Locale.ROOT);
+        if(indexOf(stages,upper)>=0)return upper;
+        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(\\d+)").matcher(value);
+        if(matcher.find()){
+            String id="S"+Integer.parseInt(matcher.group(1));
+            if(indexOf(stages,id)>=0)return id;
+        }
+        for(int i=0;i<stages.length();i++){
+            JSONObject stage=at(stages,i);
+            if(value.equals(s(stage,"title")))return s(stage,"id");
+        }
+        return "";
+    }
+    static String normalizeGroupId(String raw){
+        String value=raw==null?"":raw.trim().toUpperCase(Locale.ROOT);
+        if(value.isEmpty())return "";
+        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(\\d+)").matcher(value);
+        if(value.startsWith("G")&&matcher.find())return "G"+Integer.parseInt(matcher.group(1));
+        if(value.matches("\\d+"))return "G"+Integer.parseInt(value);
+        return value;
+    }
+    static boolean sameSet(JSONArray a,JSONArray b){
+        if(a.length()!=b.length()||a.length()==0)return false;
+        for(int i=0;i<a.length();i++)if(!contains(b,a.optString(i)))return false;
+        return true;
     }
     static boolean validShape(int stages,int actions){
         return (stages==1&&actions==1)||(stages==2&&actions==1)||(stages==1&&actions==2);
@@ -665,7 +762,7 @@ final class Fusion {
                 JSONObject other=at(actions,k);
                 if(contains(paired,s(other,"id")))continue;
                 int otherScore=overlap(text,other);
-                if(otherScore>=pairedScore)
+                if(otherScore>pairedScore)
                     throw new IllegalArgumentException("映射 "+s(row,"id")+" 若改配到 "+s(other,"id")+" 仍然成立，联系流于表面");
             }
         }

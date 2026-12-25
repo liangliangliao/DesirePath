@@ -67,14 +67,15 @@ final class Planning {
             Map<String,JSONObject> byId=new HashMap<>();
             for(int i=0;i<supplied.length();i++){
                 JSONObject row=at(supplied,i);
-                String key=s(row,"id");
+                String key=Fusion.normalizeGroupId(s(row,"id"));
+                if(key.isEmpty())key=Fusion.resolveStageId(a(x,"process"),s(row,"stageId"));
                 if(key.isEmpty())key=req(row,"stageId");
                 if(byId.put(key,row)!=null)throw new IllegalArgumentException("映射阶段重复");
             }
             JSONArray ordered=arr();
             for(int i=0;i<beats.length();i++){
                 JSONObject beat=at(beats,i);
-                JSONObject row=byId.remove(s(beat,"id"));
+                JSONObject row=byId.remove(Fusion.normalizeGroupId(s(beat,"id")));
                 if(row==null)row=byId.remove(s(beat,"stageId"));
                 if(row==null)throw new IllegalArgumentException("映射缺少分组 "+s(beat,"id"));
                 ordered.put(row);

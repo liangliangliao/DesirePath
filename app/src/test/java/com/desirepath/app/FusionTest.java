@@ -236,6 +236,50 @@ public class FusionTest {
         JSONArray mapped=Planning.validate(obj("mapping",rows),session,0);
         assertEquals("先看着我",s(at(mapped,0),"cue"));
         assertTrue(Ai.mappingPrompt(session,arr(),0,"").contains("场景暗号"));
+        assertTrue(Ai.mappingPrompt(session,arr(),0,"").contains("从整段旅程把握联系"));
+        assertTrue(Ai.mappingPrompt(session,arr(),0,"").contains("已定机制分组"));
+    }
+    @Test public void mappingAcceptsLooseStageAndActionIds(){
+        JSONArray stages=Domain.validateProcess(obj("stages",arr(
+            phased("打开","还没开始阅读，先起步","起步还没开始阅读","前戏","A1"),
+            phased("坚持","连续阅读二十分钟","坚持二十分钟","阻力出现","A2"),
+            phased("复盘","写下三个要点","复盘三个要点","余韵","A3"))),sampleActions());
+        JSONObject session=sessionWith(stages,arr());
+        JSONArray rows=arr();
+        for(int i=0;i<3;i++)rows.put(row("G"+(i+1),"S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
+        put(at(rows,0),"stageId","s1");put(at(rows,0),"stageIds",arr("s1"));
+        put(at(rows,0),"actionId","a1");put(at(rows,0),"actionIds",arr("1"));
+        put(at(rows,1),"stageId","2");put(at(rows,1),"stageIds",arr("2"));
+        put(at(rows,1),"actionId","连续阅读二十分钟");put(at(rows,1),"actionIds",arr("连续阅读二十分钟"));
+        JSONArray mapped=Planning.validate(obj("mapping",arr(at(rows,2),at(rows,0),at(rows,1))),session,0);
+        assertEquals("S1",s(at(mapped,0),"stageId"));
+        assertEquals("A1",s(at(mapped,0),"actionId"));
+        assertEquals("S2",s(at(mapped,1),"stageId"));
+        assertEquals("A2",s(at(mapped,1),"actionId"));
+        assertEquals("G3",s(at(mapped,2),"id"));
+        JSONArray spanning=Domain.validateProcess(obj("stages",arr(
+            phased("尚未打开","还没开始阅读，需要先起步打开书","起步克服还没开始阅读","前戏","A1"),
+            phased("第一页之后","已经读完第一页，起步完成","起步完成并读完第一页","进入与适应","A1"),
+            phased("两件小事","连续阅读二十分钟并写下三个要点，坚持与复盘一起完成","坚持二十分钟阅读并复盘三个要点","余韵","A2","A3"))),sampleActions());
+        JSONObject spanSession=sessionWith(spanning,arr());
+        JSONObject first=row("g1","s2","a1",at(sampleActions(),0));
+        put(first,"stageIds",arr("S2","S1"));
+        JSONObject second=row("g2","s3","a2",at(sampleActions(),1));
+        put(second,"actionIds",arr("A3","A2"));
+        put(second,"reason",s(second,"reason")+"，同时训练"+s(at(sampleActions(),2),"capability")+"并克服"+s(at(sampleActions(),2),"barrier")+"，达到"+s(at(sampleActions(),2),"doneState"));
+        put(second,"instruction",s(at(sampleActions(),1),"action")+"，然后"+s(at(sampleActions(),2),"action"));
+        JSONArray spanMapped=Planning.validate(obj("mapping",arr(second,first)),spanSession,0);
+        assertEquals("S1",a(at(spanMapped,0),"stageIds").optString(0));
+        assertEquals("S2",a(at(spanMapped,0),"stageIds").optString(1));
+        assertEquals("A2",a(at(spanMapped,1),"actionIds").optString(0));
+        assertEquals("A3",a(at(spanMapped,1),"actionIds").optString(1));
+        JSONArray mismatched=arr();
+        for(int i=0;i<3;i++)mismatched.put(row("","S"+(i+1),"A"+(i+1),at(sampleActions(),i)));
+        put(at(mismatched,0),"stageIds",arr("S9"));put(at(mismatched,0),"stageId","S9");
+        put(at(mismatched,0),"actionIds",arr("A9"));put(at(mismatched,0),"actionId","A9");
+        JSONArray repaired=Fusion.validateMapping(obj("mapping",mismatched),session,0);
+        assertEquals("S1",s(at(repaired,0),"stageId"));
+        assertEquals("A1",s(at(repaired,0),"actionId"));
     }
     @Test public void processPromptIncludesMechanisms(){
         JSONObject session=obj("goalTitle","阅读","params",Domain.defaultParams(),"path",obj("title","机制阅读","actions",sampleActions()));
