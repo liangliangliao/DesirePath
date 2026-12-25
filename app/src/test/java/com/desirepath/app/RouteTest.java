@@ -26,6 +26,7 @@ public class RouteTest {
         assertEquals("web_search_call.action.sources",a(body,"include").optString(0));
         assertEquals("no_inline_citations",a(body,"include").optString(1));
         assertFalse(body.optBoolean("store",true));
+        assertEquals(5,body.optInt("max_turns"));
         assertFalse(Route.MAPPING.payload("grok","hello").has("tools"));
     }
     JSONObject mock(String status){

@@ -891,7 +891,7 @@ public class MainActivity extends Activity {
             applyScreenshotPolicy();
         }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.19");
+        muted(privacy,"DesirePath V2.6.20");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}
@@ -936,9 +936,14 @@ public class MainActivity extends Activity {
                         String reason=e.getMessage();
                         if(e instanceof java.net.UnknownHostException)reason="无法解析服务地址，请检查网络";
                         if(!(e instanceof InterruptedIOException)&&!String.valueOf(reason).contains(" 秒"))reason+="\n"+progress.summary();
-                        new AlertDialog.Builder(this).setTitle(message+" · 请求失败")
-                            .setMessage(model+"\n"+reason+"\n服务端可能已经计费。重试只重新发送当前步骤。")
-                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,processMapping)).show();
+                        String detail=model+"\n"+reason+"\n服务端可能已经计费。重试只重新发送当前步骤。";
+                        AlertDialog.Builder failed=new AlertDialog.Builder(this).setTitle(message+" · 请求失败")
+                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,processMapping));
+                        if(detail.contains("模型返回预览")){
+                            TextView view=txt(detail,15,Color.rgb(34,38,56),false);view.setTextIsSelectable(true);view.setPadding(dp(20),dp(12),dp(20),dp(12));
+                            ScrollView scroll=new ScrollView(this);scroll.addView(view);failed.setView(scroll);
+                        }else failed.setMessage(detail);
+                        failed.show();
                     }else err(new IOException(message+" · "+e.getMessage()));
                 });
             }

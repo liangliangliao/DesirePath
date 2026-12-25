@@ -143,7 +143,7 @@ final class ProcessTemplate {
             "查找该角色相关、且表演特点与本次主题高度相关的公开作品，把检索到的表演特点作为写作参考，写进各阶段 narrative。"+
             "narrative 必须仍是模板要求的详细角色扮演正文，不能改成作品介绍、资料摘要或现实行动说明。"+
             "正文是受公开资料启发的虚构角色扮演，不是该真实表演者的真实经历。角色均为自愿的成年人。"+
-            "relatedWorks 只列出本次搜索实际返回的作品标题和 https 链接。没有找到相关作品时 relatedWorks 为 []，不要编造标题或链接。";
+            "relatedWorks 只列出本次搜索实际返回的作品标题和 https 链接。最多做 1 到 2 次快速联网搜索。如果没有找到匹配作品，不要继续搜索，也不要用纯文本解释原因；立即把 relatedWorks 设为 []，并返回完整的所需 JSON 对象。不要编造标题或链接。";
     }
     static String themeBrief(JSONObject session){
         JSONObject params=o(session,"params");

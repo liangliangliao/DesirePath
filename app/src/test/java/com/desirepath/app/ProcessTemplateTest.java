@@ -35,6 +35,9 @@ public class ProcessTemplateTest {
         assertTrue(prompt.contains("不要把目标详情、证据、反馈、其他要求或其他私人数据放进搜索词"));
         assertTrue(prompt.contains("虚构角色扮演"));
         assertTrue(prompt.contains("relatedWorks"));
+        assertTrue(prompt.contains("最多做 1 到 2 次快速联网搜索"));
+        assertTrue(prompt.contains("不要用纯文本解释原因"));
+        assertTrue(prompt.contains("立即把 relatedWorks 设为 []"));
         String azure=ProcessTemplate.render(obj("goalTitle","读完一本书","params",p),"{{角色}}",false);
         assertTrue(azure.contains("本次不进行联网搜索"));
         assertTrue(azure.contains("relatedWorks 必须是空数组"));

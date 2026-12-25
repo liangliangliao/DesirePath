@@ -76,14 +76,52 @@ final class Ai {
                 if(content.isEmpty())throw new IOException("服务有响应，但未返回文本，请检查模型与所选接口");
                 return obj("ok",true);
             }
+            String raw=content;
             content=extractJson(content);
             if(content.isEmpty())throw new IOException("AI 未返回可用结果");
             try{
-                JSONObject parsed=new JSONObject(content);
+                JSONObject parsed=parseModelJson(content);
                 if(route==Route.PROCESS)put(parsed,"_citations",Works.citations(response));
                 return parsed;
-            }catch(JSONException e){throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。");}
+            }catch(JSONException e){
+                throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。\n模型返回预览："+preview(raw,key));
+            }
 
+    }
+    static JSONObject parseModelJson(String content) throws JSONException{
+        try{return new JSONObject(content);}
+        catch(JSONException first){
+            return new JSONObject(escapeControlsInStrings(content));
+        }
+    }
+    static String escapeControlsInStrings(String json){
+        if(json==null)return "";
+        StringBuilder out=new StringBuilder(json.length()+16);
+        boolean quoted=false,escape=false;
+        for(int i=0;i<json.length();i++){
+            char c=json.charAt(i);
+            if(quoted){
+                if(escape){out.append(c);escape=false;continue;}
+                if(c=='\\'){out.append(c);escape=true;continue;}
+                if(c=='"'){out.append(c);quoted=false;continue;}
+                if(c=='\n'){out.append("\\n");continue;}
+                if(c=='\r'){out.append("\\r");continue;}
+                if(c=='\t'){out.append("\\t");continue;}
+                if(c<0x20){out.append(String.format("\\u%04x",(int)c));continue;}
+                out.append(c);
+                continue;
+            }
+            if(c=='"')quoted=true;
+            out.append(c);
+        }
+        return out.toString();
+    }
+    static String preview(String raw,String key){
+        String text=raw==null?"":raw.trim();
+        if(key!=null&&!key.isEmpty())text=text.replace(key,"[已隐藏]");
+        text=text.replaceAll("(?i)(authorization|api[-_ ]?key|bearer)\\s*[:=]?\\s*\\S+","$1 [已隐藏]");
+        if(text.length()>400)text=text.substring(0,400)+"…";
+        return text;
     }
     static String extractJson(String content){
         if(content==null)return "";

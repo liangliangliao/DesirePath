@@ -48,7 +48,7 @@ public class ProjectStreamTest {
     @Test public void processUsesBoundedToolTurns(){
         JSONObject body=Route.PROCESS.payload("grok-4.7","test");
         assertEquals("required",s(body,"tool_choice"));
-        assertEquals(3,body.optInt("max_turns"));
+        assertEquals(5,body.optInt("max_turns"));
         assertEquals("low",s(o(body,"reasoning"),"effort"));
         assertFalse(Route.PROCESS.payload("other","test").has("reasoning"));
         assertFalse(Route.MAPPING.payload("grok-4.7","test").has("max_turns"));
