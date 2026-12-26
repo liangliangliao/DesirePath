@@ -185,7 +185,7 @@ final class Fusion {
             if(phaseIndex(phase)<0)phase=inferPhase(i,stages.length());
             put(stage,"phase",phase);
             put(stage,"goalPhase",goalPhaseOf(phase));
-            if(s(stage,"resistance").trim().isEmpty()&&("阻力出现".equals(phase)||"进入与适应".equals(phase)||"接近高潮".equals(phase))){
+            if(!stage.optBoolean("verifiedAction")&&s(stage,"resistance").trim().isEmpty()&&("阻力出现".equals(phase)||"进入与适应".equals(phase)||"接近高潮".equals(phase))){
                 JSONArray ids=ids(stage,"actionIds","actionId");
                 String barrier="";
                 if(ids.length()>0){

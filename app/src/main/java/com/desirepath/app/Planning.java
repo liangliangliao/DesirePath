@@ -20,10 +20,6 @@ final class Planning {
         }
         return result;
     }
-    static String pathRequest(JSONObject g,String emotion,JSONArray history){
-        return Ai.pathPrompt(g,emotion)+"\n同目标已执行记录（未完成不代表无效）"+history+
-            "。依据已有进度、有效策略及瓶颈，给出互补的下一步路径，避免重复已完成的工作。若有 methodTrials，参考用户的实际效果自评，为没帮助的办法换一个做法。无记录时说明关键假设。每条路径必须另含 strategy（核心方法）、barrier（关键障碍）、fallback（遇阻时如果…就…）、fit（状态与历史依据），都是非空字符串。每个行动必须另含 barrier（该行动要克服的具体障碍）、capability（该行动训练的能力，如起步、坚持、专注、求助、复盘）、doneState（完成后可观察的状态），都是非空字符串。";
-    }
     static String normalize(String text){
         return text.toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\s]+","");
     }
@@ -64,6 +60,7 @@ final class Planning {
     }
     static JSONArray validate(JSONObject result,JSONObject x,int start){
         JSONArray supplied=a(result,"mapping");
+        if(ScenePlan.enabled(x))ScenePlan.verify(x,a(x,"process"));
         JSONArray beats=Fusion.remainingBeats(x,start);
         if(supplied.length()>0){
             Map<String,JSONObject> byId=new HashMap<>();
@@ -80,6 +77,16 @@ final class Planning {
                 JSONObject row=byId.remove(Fusion.normalizeGroupId(s(beat,"id")));
                 if(row==null)row=byId.remove(s(beat,"stageId"));
                 if(row==null)throw new IllegalArgumentException("映射缺少分组 "+s(beat,"id"));
+                if(ScenePlan.enabled(x)){
+                    if(!Fusion.same(Fusion.ids(row,"actionIds","actionId"),a(beat,"actionIds"))||
+                       !Fusion.same(Fusion.ids(row,"stageIds","stageId"),a(beat,"stageIds")))
+                        throw new IllegalArgumentException("对应编号不符，已保留原映射 · "+s(beat,"id"));
+                    JSONObject stage=Fusion.stageById(a(x,"process"),s(beat,"stageId"));
+                    JSONObject action=Fusion.actionById(ScenePlan.actions(x),s(beat,"actionId"));
+                    if(!s(row,"trigger").contains(s(stage,"cue"))||!s(row,"instruction").contains(s(action,"action")))
+                        throw new IllegalArgumentException("缺少正文原句或计划行动，已保留原映射 · "+s(beat,"id"));
+                    put(row,"cue",s(stage,"cue"));
+                }
                 ordered.put(row);
             }
             if(!byId.isEmpty())throw new IllegalArgumentException("存在未知映射阶段");

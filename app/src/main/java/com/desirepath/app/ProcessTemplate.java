@@ -65,6 +65,9 @@ final class ProcessTemplate {
         return render(session,template,true);
     }
     static String render(JSONObject session,String template,boolean searchWorks){
+        return render(session,template,searchWorks,ScenePlan.enabled(session));
+    }
+    static String render(JSONObject session,String template,boolean searchWorks,boolean exact){
         JSONObject params=o(session,"params"),path=o(session,"path");
         JSONArray actions=a(path,"actions");
         int count=actions.length();
@@ -77,10 +80,12 @@ final class ProcessTemplate {
         String names=s(params,"positionNames").trim(),extra=s(params,"extraRequirements").trim();
         if(names.isEmpty())names="未指定";
         if(extra.isEmpty())extra="无";
+        JSONObject templatePath=copy(path);
+        templatePath.remove("inputs");templatePath.remove("evaluation");templatePath.remove("details");
         JSONObject values=obj("角色",role,"角色名称",role,"身份",identity,"性爱类型",types,
             "目标",target,"场景",setting,"目标/场景",context,"前戏时长",duration,"姿势数量",positions,
             "指定姿势",names,"其他要求",extra,"情绪",s(params,"emotion"),"难度",s(params,"difficulty"),
-            "阶段数",Integer.toString(count),"行动数",Integer.toString(count),"路径",path.toString(),
+            "阶段数",Integer.toString(count),"行动数",Integer.toString(count),"路径",templatePath.toString(),
             "行动",actionBrief,"机制",mechanismBrief,"进程",progressBrief(),
             "角色名称，如 JULIA",role,"身份描述，如 AV女优 / 秘书 / 自定义",identity,
             "温柔 / 激烈 / 捆绑 / 支配等",types,"用户输入的目标或场景",context,
@@ -95,6 +100,7 @@ final class ProcessTemplate {
         m.appendTail(out);
         JSONObject scene=copy(params);
         scene.remove("difficulty");
+        if(exact)return out+"\n角色与过程参数："+scene+ScenePlan.prompt(session,searchWorks);
         int min=Fusion.minStages(Math.max(count,1)),max=Fusion.maxStages(Math.max(count,1));
         return out+"\n角色与过程参数："+scene+
             "\n所选路径行动与机制：\n"+(actionBrief.isEmpty()?"（当前旅程尚未附带行动）":mechanismBrief)+

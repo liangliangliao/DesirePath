@@ -14,7 +14,13 @@ final class Domain {
     static JSONObject initial(){
         return obj("schema",Fusion.SCHEMA,"goals",arr(goal("阅读并真正读完一本书","选定一本书，持续阅读、理解、记录，最终读完。",5,defaultParams())),"sessions",arr(),"achievements",arr(),"shareEnabled",false);
     }
-    static int progress(JSONObject g){int target=Math.max(1,g.optInt("target",5));return g.optBoolean("achieved")?100:Math.min(99,(int)((long)a(g,"evidence").length()*100/target));}
+    static int progress(JSONObject g){
+        if(g.optBoolean("achieved"))return 100;
+        JSONObject plan=o(g,"plan");
+        int count=GoalPlan.detailed(plan)?GoalPlan.done(g,plan).size():a(g,"evidence").length();
+        int total=GoalPlan.detailed(plan)?a(plan,"actions").length():g.optInt("target",5);
+        return Math.min(99,(int)((long)count*100/Math.max(1,total)));
+    }
     static String goalState(JSONObject g){return g.optBoolean("achieved")?"已达成":a(g,"evidence").length()>0?"进行中":"待开始";}
     static JSONArray validatePaths(JSONObject result){
         JSONArray paths=a(result,"paths"); bounded(paths,3,5,"路径");
@@ -95,11 +101,23 @@ final class Domain {
         put(goal,"evidence",evidence);
     }
     static void completeStage(JSONObject root,JSONObject session,String note,Set<String> confirmedSecondary){
+        completeStage(root,session,note,confirmedSecondary,false);
+    }
+    static void completeStage(JSONObject root,JSONObject session,String note,Set<String> confirmedSecondary,boolean gatePassed){
         if(!"active".equals(s(session,"status")))throw new IllegalStateException("请先开始或继续执行。");
         if(note.trim().isEmpty())throw new IllegalArgumentException("请记录真实行动证据");
         int cursor=session.optInt("cursor");JSONArray rows=a(session,"mapping"); JSONObject row=at(rows,cursor);
         JSONObject primary=find(a(root,"goals"),s(session,"primary"));
         if(primary==null)throw new IllegalStateException("主目标不存在");
+        if(ScenePlan.enabled(session)){
+            ScenePlan.verify(session,a(session,"process"));
+            JSONObject step=at(ScenePlan.actions(session),cursor);
+            if(!s(step,"id").equals(s(row,"actionId"))||!s(at(a(session,"process"),cursor),"id").equals(s(row,"stageId"))||
+                !Fusion.same(Fusion.ids(row,"actionIds","actionId"),arr(s(step,"id")))||
+                !Fusion.same(Fusion.ids(row,"stageIds","stageId"),arr(s(row,"stageId"))))
+                throw new IllegalArgumentException("当前映射与计划不匹配，请先恢复正确版本");
+            if(step.has("gate")&&!gatePassed)throw new IllegalArgumentException("请先核实里程碑条件。还没达标时可以按补救方案重试。");
+        }
         Fusion.fillMappingRow(row,session,cursor);
         JSONArray stageIds=Fusion.ids(row,"stageIds","stageId"),actionIds=Fusion.ids(row,"actionIds","actionId");
         String stage=stageIds.optString(0),sid=s(session,"id"),group=s(row,"id").isEmpty()?"G"+(cursor+1):s(row,"id");
@@ -108,6 +126,7 @@ final class Domain {
             JSONObject action=at(actions,i);
             String keyPart=actionIds.length()==1&&stageIds.length()==1?stage:group+":"+s(action,"id");
             addEvidence(primary,sid,keyPart,stage,s(row,"instruction")+" · "+s(action,"action"),note);
+            if(ScenePlan.enabled(session))GoalPlan.credit(primary,sid+":"+keyPart,o(session,"path"),s(action,"id"));
         }
         JSONArray linked=arr();
         JSONArray secondary=a(row,"secondary");
@@ -121,6 +140,7 @@ final class Domain {
         a(session,"logs").put(obj("stageId",stage,"stageIds",copy(stageIds),"actionId",actionIds.optString(0),"actionIds",copy(actionIds),
             "groupId",group,"instruction",s(row,"instruction"),"trigger",s(row,"trigger"),"turn",s(row,"turn"),
             "record",s(row,"record"),"note",note,"secondary",linked,"time",System.currentTimeMillis()));
+        if(ScenePlan.enabled(session)&&gatePassed)put(at(a(session,"logs"),a(session,"logs").length()-1),"gatePassed",true);
         put(session,"cursor",cursor+1);
         if(cursor+1==rows.length()){put(session,"status","completed");put(session,"completed",System.currentTimeMillis());}
         achievements(root);
