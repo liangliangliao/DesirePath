@@ -48,7 +48,7 @@ public class ProjectStreamTest {
     @Test public void processUsesBoundedToolTurns(){
         JSONObject body=Route.PROCESS.payload("grok-4.7","test");
         assertEquals("required",s(body,"tool_choice"));
-        assertEquals(3,body.optInt("max_turns"));
+        assertEquals(5,body.optInt("max_turns"));
         assertEquals("low",s(o(body,"reasoning"),"effort"));
         assertFalse(Route.PROCESS.payload("other","test").has("reasoning"));
         assertFalse(Route.MAPPING.payload("grok-4.7","test").has("max_turns"));
@@ -56,7 +56,11 @@ public class ProjectStreamTest {
     @Test public void textDoneWithoutEnvelope()throws Exception{
         String content=Route.PROCESS.parse(stream(search+textDone));
         assertEquals(1,Domain.validateProcess(new JSONObject(content),1).length());
-        assertThrows(IllegalArgumentException.class,()->Domain.validateProcess(new JSONObject(content),2));
+        JSONArray repaired=Domain.validateProcess(new JSONObject(content),2);
+        assertEquals(1,repaired.length());
+        assertEquals(2,a(at(repaired,0),"actionIds").length());
+        assertEquals("A1",a(at(repaired,0),"actionIds").optString(0));
+        assertEquals("A2",a(at(repaired,0),"actionIds").optString(1));
         assertThrows(IOException.class,()->Route.PROCESS.parse(stream(textDone)));
     }
     @Test public void doneMarkerAndFullPayload()throws Exception{

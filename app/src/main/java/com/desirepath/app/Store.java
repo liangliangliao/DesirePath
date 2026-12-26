@@ -20,7 +20,11 @@ final class Store {
     Store(Context c){data=new AtomicFile(new File(c.getFilesDir(),"desirepath.json"));prefs=c.getSharedPreferences("preferences",Context.MODE_PRIVATE);}
     JSONObject load() throws Exception{
         if(!data.getBaseFile().exists()&&!new File(data.getBaseFile()+".bak").exists())return Domain.initial();
-        return new JSONObject(new String(data.readFully(),StandardCharsets.UTF_8));
+        JSONObject root=new JSONObject(new String(data.readFully(),StandardCharsets.UTF_8));
+        int schema=root.optInt("schema",1);
+        Fusion.migrate(root);
+        if(schema!=Fusion.SCHEMA)save(root);
+        return root;
     }
     void save(JSONObject root) throws IOException{
         FileOutputStream stream=data.startWrite();

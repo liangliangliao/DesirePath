@@ -136,7 +136,9 @@ final class Transport {
                 case "response.output_text.delta":
                     delta.append(s(event,"delta"));progress.chars=delta.length();progress.phase="接收正文";break;
                 case "response.output_text.done":
-                    doneText=s(event,"text");progress.phase="核对响应";break;
+                    doneText=s(event,"text");
+                    if(!doneText.isEmpty())progress.chars=doneText.length();
+                    progress.phase="核对响应";break;
                 case "response.output_item.done":
                     JSONObject item=o(event,"item");
                     items.put(item);
@@ -182,11 +184,59 @@ final class Transport {
         for(int i=0;i<output.length();i++)message|="message".equals(s(at(output,i),"type"));
         for(int i=0;i<items.length();i++){
             JSONObject item=at(items,i);
-            if("web_search_call".equals(s(item,"type"))||(!message&&"message".equals(s(item,"type"))))output.put(item);
+            if("web_search_call".equals(s(item,"type"))){
+                if(!replaceSearch(output,item))output.put(item);
+            }else if(!message&&"message".equals(s(item,"type")))output.put(item);
         }
+        enrichMessages(output,items);
         for(int i=0;i<output.length();i++)message|="message".equals(s(at(output,i),"type"));
         if(!message&&!text.isEmpty())output.put(obj("type","message","content",arr(obj("type","output_text","text",text))));
         put(result,"output",output);
         return result;
+    }
+    static boolean replaceSearch(JSONArray output,JSONObject incoming){
+        String id=s(incoming,"id");
+        for(int i=0;i<output.length();i++){
+            JSONObject current=output.optJSONObject(i);
+            if(current==null||!"web_search_call".equals(s(current,"type")))continue;
+            boolean same=!id.isEmpty()&&id.equals(s(current,"id"));
+            boolean sparse=a(o(current,"action"),"sources").length()==0&&s(o(current,"action"),"url").isEmpty();
+            boolean incomingRich=a(o(incoming,"action"),"sources").length()>0||!s(o(incoming,"action"),"url").isEmpty();
+            if((same||(id.isEmpty()&&sparse))&&(incomingRich||sparse)){
+                try{output.put(i,incoming);}catch(JSONException ignored){}
+                return true;
+            }
+            if(same)return true;
+        }
+        return false;
+    }
+    static void enrichMessages(JSONArray output,JSONArray items){
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);
+            if(item==null||!"message".equals(s(item,"type")))continue;
+            if(a(firstText(item),"annotations").length()==0)continue;
+            boolean replaced=false;
+            for(int j=0;j<output.length();j++){
+                JSONObject current=output.optJSONObject(j);
+                if(current==null||!"message".equals(s(current,"type")))continue;
+                if(a(firstText(current),"annotations").length()==0){
+                    try{output.put(j,item);}catch(JSONException ignored){}
+                    replaced=true;break;
+                }
+            }
+            if(!replaced&&!hasMessage(output))output.put(item);
+        }
+    }
+    static JSONObject firstText(JSONObject message){
+        JSONArray parts=a(message,"content");
+        for(int i=0;i<parts.length();i++){
+            JSONObject part=parts.optJSONObject(i);
+            if(part!=null&&"output_text".equals(s(part,"type")))return part;
+        }
+        return new JSONObject();
+    }
+    static boolean hasMessage(JSONArray output){
+        for(int i=0;i<output.length();i++)if("message".equals(s(at(output,i),"type")))return true;
+        return false;
     }
 }
