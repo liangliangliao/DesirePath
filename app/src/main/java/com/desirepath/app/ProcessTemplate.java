@@ -113,7 +113,7 @@ final class ProcessTemplate {
             "每个阶段尽量给出 cue：角色在关键转折处的一句短台词或动作暗号。缺少 cue 也可以。"+
             "每个阶段必须先写 analogy，再写 narrative。先提炼 sharedTrait：这一步现实行动与这段性爱戏为什么是同一种经历，要写出底层同构，不能只借用场景或道具。再写出四组一一对应：effort 是现实付出的努力对应戏里具体的身体推进与节奏；setback 是现实可能遇到的挫折对应戏里高度同构的真实受挫，例如正反馈中断、发涩、失速、紧绷；breakthrough 是现实怎么调整破局对应戏里具体的放慢、重新润滑、换角度或角色引导挽回；payoff 是现实阶段回报与掌控感对应戏里真实可感的身体反馈与高潮感。"+
             "写完 analogy 之后，narrative 必须让身体动作、摩擦、挽回和高潮回报真正演出这四个节拍，并且仍是模板要求的第一人称、直白露骨的角色扮演正文。角色均为自愿的虚构成年人。narrative 不得改成目标讲解、类比说明或机制分析。"+
-            worksInstruction(session,searchWorks)+
+            Traits.processContext(session)+worksInstruction(session,searchWorks)+
             "\n输出连续阶段的 JSON，格式为 {\"stages\":[{\"title\":\"阶段名称\",\"analogy\":{\"sharedTrait\":\"这一步现实行动与这段性爱戏最核心的共同特点（底层同构，不只是借用场景道具）\",\"effort\":\"现实付出的努力 ↔ 戏里具体的身体推进与节奏\",\"setback\":\"现实可能遇到的挫折 ↔ 戏里高度同构的真实受挫（如正反馈中断、发涩、失速、紧绷）\",\"breakthrough\":\"现实怎么调整破局 ↔ 戏里具体的放慢、重新润滑、换角度或角色引导挽回动作\",\"payoff\":\"现实阶段回报与掌控感 ↔ 戏里真实可感的身体反馈与高潮感\"},\"narrative\":\"按模板写成的角色扮演正文\",\"mechanism\":\"该阶段场面如何体现对应行动机制\",\"actionIds\":[\"A1\"],\"phase\":\"前戏\",\"resistance\":\"如有则写出具体阻力\",\"cue\":\"角色在关键转折处的一句短台词或动作暗号\"}],\"relatedWorks\":[{\"title\":\"作品标题\",\"url\":\"https://...\"}]}";
     }
     static String stagePlan(JSONObject session,JSONArray actions){

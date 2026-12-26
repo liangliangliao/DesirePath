@@ -25,15 +25,18 @@ final class Ai {
                 JSONObject stage=at(stages,j);
                 JSONObject brief=obj("id",s(stage,"id"),"phase",s(stage,"phase"),"cue",s(stage,"cue"),"mechanism",s(stage,"mechanism"),"resistance",s(stage,"resistance"));
                 if(Fusion.hasAnalogy(stage))put(brief,"analogy",o(stage,"analogy"));
+                if(Traits.forGroup(session,beat).length()>0)put(brief,"narrative",s(stage,"narrative"));
                 stageBrief.put(brief);
             }
             for(int j=0;j<actions.length();j++){
                 JSONObject action=at(actions,j);
-                actionBrief.put(obj("id",s(action,"id"),"barrier",s(action,"barrier"),"doneState",s(action,"doneState"),"capability",s(action,"capability")));
+                actionBrief.put(obj("id",s(action,"id"),"action",s(action,"action"),"evidence",s(action,"evidence"),"barrier",s(action,"barrier"),"doneState",s(action,"doneState"),"capability",s(action,"capability")));
             }
             JSONObject pair=obj("id",s(beat,"id"),"stageIds",Fusion.ids(beat,"stageIds","stageId"),
                 "actionIds",Fusion.ids(beat,"actionIds","actionId"),
                 "stages",stageBrief,"actions",actionBrief);
+            JSONArray personal=Traits.forGroup(session,beat);
+            if(personal.length()>0)put(pair,"personalPlan",personal);
             if(i>0)put(pair,"previousBeat",s(at(beats,i-1),"id"));
             if(i+1<beats.length())put(pair,"nextBeat",s(at(beats,i+1),"id"));
             int mapped=start+i;
@@ -49,12 +52,13 @@ final class Ai {
             "trigger 写明阶段进行到哪一个具体时刻开始做现实行动；turn 写明场景中的转折；record 写明事后如何记录证据。若阶段带有 cue（场景暗号），trigger 或 turn 要引用这句台词或动作，作为用户开始现实行动的锚点。adjust 写明过程中出现紧绷、尚未适应或节奏不对时，用户在现实中如何针对该行动的真实障碍进行调整，不能只描写阻力。instruction、evidence、pace、fallback 均为非空字符串。"+
             "每组还要写明 phase（性爱进程）和 goalPhase（对应的目标进程），并与阶段保持一致。"+
             "仅同一证据可共享时列出次要目标。secondary 无匹配时为 []，每项含 goalId、action、reason、evidence。返回单个 JSON 对象，键 mapping 对应数组。"+
-            "节奏要求："+Planning.loadRule(params)+"，状态："+s(params,"emotion")+"，阻力："+s(params,"resistance")+
+            Traits.mapContext(session)+"节奏要求："+Planning.loadRule(params)+"，状态："+s(params,"emotion")+"，阻力："+s(params,"resistance")+
             "\n主目标："+s(session,"goalTitle")+"\n目标："+goals+"\n已定机制分组："+pairs+"\n用户反馈："+feedback;
     }
     static String reviewPrompt(JSONObject session,String reflection){
         JSONObject safe=obj("goal",s(session,"goalTitle"),"path",o(session,"path"),"logs",a(session,"logs"),"adjustmentCount",a(session,"adjustments").length(),"reflection",reflection,"difficulty",s(o(session,"params"),"difficulty"));
-        return "基于用户真实执行证据进行复盘：完成与未完成之处、有效路径、瓶颈和下一次具体建议；不声称未经验证的因果。数据："+safe+"\n返回 JSON: {\"summary\":\"复盘\",\"effective\":\"有效因素\",\"bottleneck\":\"待改进因素\",\"next\":\"下一次可执行建议\"}";
+        if(a(session,"trials").length()>0)put(safe,"methodTrials",Traits.reports(session,12));
+        return "若有 methodTrials，分别说明遇到的困难、借用的优势、哪些方法自评有用或无用、下次怎样验证。试用不等于达成。基于用户真实执行证据进行复盘：完成与未完成之处、有效路径、瓶颈和下一次具体建议；不声称未经验证的因果。数据："+safe+"\n返回 JSON: {\"summary\":\"复盘\",\"effective\":\"有效因素\",\"bottleneck\":\"待改进因素\",\"next\":\"下一次可执行建议\"}";
     }
     static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe) throws Exception{
         return send(route,endpoint,key,model,prompt,probe,new Transport.Progress());
