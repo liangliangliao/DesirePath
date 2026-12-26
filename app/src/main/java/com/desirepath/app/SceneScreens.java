@@ -94,7 +94,28 @@ final class SceneScreens {
             ui.paragraph(c,"“"+s(stage,"cue")+"”");
             ui.muted(c,s(stage,"effect"));
             ui.btn(c,"对照完整段落和计划",false,()->detail(x,stage,act));
+            if(x.optInt("cursor")==0&&!x.has("sceneDraft"))
+                ui.btn(c,"调整切入时机 · 只重写此段",false,()->rewrite(x,act,stage));
         }
+    }
+    void rewrite(JSONObject x,JSONObject act,JSONObject stage){
+        ui.screen("调整切入时机",s(act,"action"),()->index(x),false);
+        LinearLayout c=ui.card();ui.paragraph(c,s(stage,"narrative"));
+        ui.muted(c,"保持计划顺序，改写这一段和对应主目标映射。该段的深入调整和次要目标需重新核对，旧版仍可从历史恢复。");
+        Spinner where=ui.select(c,"希望在什么时刻引出行动",ScenePlan.PLACEMENT,s(stage,"placement"));
+        EditText note=ui.edit(c,"想让哪处联系更强（可选）","","例如 先出现漏项，再用清单发现原因",true);
+        ui.btn(c,"让 AI 单独改写",true,()->ui.perform(()->{
+            String provider=ui.processProvider();
+            if(!s(x,"processProviderUsed").isEmpty()&&!provider.equals(s(x,"processProviderUsed")))
+                throw new IllegalArgumentException("请先切回生成这份过程的服务");
+            JSONObject next=ScenePlan.rewriteDraft(x,s(act,"id"),ui.val(where),ui.val(note));
+            ui.runProcessAi("改写 "+s(act,"id"),ui.renderProcess(next),response->{
+                JSONObject candidate=copy(next);
+                ui.markProcessProvider(candidate);ui.markMappingProvider(candidate);
+                ScenePlan.finishRewrite(candidate,response,provider);
+                ui.replaceSession(x,candidate);
+            });
+        }));
     }
     void detail(JSONObject x,JSONObject stage,JSONObject act){
         LinearLayout panel=ui.vertical();panel.setBackgroundColor(MainActivity.PANEL);

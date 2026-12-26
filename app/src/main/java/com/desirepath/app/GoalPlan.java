@@ -31,7 +31,7 @@ final class GoalPlan {
             {"参加考试与核对成绩","应考|赴考|参考|参加.*考试|查分|成绩"},
             {"核查实践、论文等适用条件","实践|论文|答辩"},
             {"申请毕业并跟进审核","申请毕业|毕业申请|毕业登记|毕业审核|毕业申报|申办毕业"},
-            {"取得并核实毕业结果","领证|毕业证|证书|学历信息|领取文凭"}};
+            {"领取并核实毕业证书","领证|毕业证|证书|学历信息|领取文凭"}};
         if(testing(goal,type))return new String[][]{
             {"需求分析与风险识别","需求|风险|验收条件"},
             {"设计并执行测试用例","测试用例|用例设计|设计用例|边界值|等价类"},
@@ -46,7 +46,7 @@ final class GoalPlan {
     static String guidance(JSONObject goal,String type){
         StringBuilder b=new StringBuilder();
         if(MODES[2].equals(type))b.append("按资格、考期和办理窗口倒排。区分考试通过、申请和实际获证。未提供地区、年份、层次、官方专业计划时先列核验任务，给相对时间和分支，绝不编造课程代码、开考日期、费用、政策或来源。");
-        if(diploma(goal,type))b.append("每门课用同一张课程矩阵逐项追踪，区分已通过、免考待核、未过及下次可报。先校验前置学历与转专业规则是否适用。给出一个考期如何选科、每周学习节奏、模拟考试门槛、缺考或未通过怎样改排。实践、论文按当地要求条件处理，最后核验实际毕业结果，确认已经领取毕业证。");
+        if(diploma(goal,type))b.append("每门课用同一张课程矩阵逐项追踪，区分已通过、免考待核、未过及下次可报。先校验前置学历与转专业规则是否适用。给出一个考期如何选科、每周学习节奏、模拟考试门槛、缺考或未通过怎样改排。实践、论文按当地要求条件处理，毕业申请后单独安排审核跟进、补正、领取毕业证书和核对本人证书信息，最后核验实际毕业结果，确认已经领取毕业证。");
         if(MODES[3].equals(type))b.append("先做基线任务，按示范、独练、反馈、重做、陌生任务独立交付递进。每项技能写清练习环境、输入材料、可检查作品、评分规则与未通过如何再练，禁止用课时替代熟练程度。");
         if(testing(goal,type))b.append("以一个贯穿项目和一次陌生项目验收组织学习。覆盖测试基础与环境、等价类和边界、需求追踪、执行与缺陷闭环、HTTP 接口、SQL 数据核对、自动化脚本和回归、风险与测试报告。用预置缺陷检出、误报、可复现性及独立交付作为评估维度。");
         for(String[] item:checks(goal,type))b.append(" 需落实到行动：").append(item[0]).append("。");
@@ -169,8 +169,11 @@ final class GoalPlan {
         for(String[] item:checks(goal,s(path,"mode")))
             if(!java.util.regex.Pattern.compile(item[1]).matcher(actual).find())gaps.put("未识别到具体行动 · "+item[0]);
         JSONObject last=at(acts,acts.length()-1);
-        String end=s(last,"action")+s(last,"evidence")+s(last,"doneState");
-        if(diploma(goal,s(path,"mode"))&&!end.matches("(?s).*(毕业证|证书|学历信息|领证|领取文凭).*"))
+        String end=s(last,"action")+" "+s(last,"evidence")+" "+s(last,"doneState");
+        boolean received=end.matches("(?s).*(领证|领取|取得|拿到|已获|已领|收到|获取|查验|验真|已发放|可查|核验证书|核对证书|证书核验|证书信息一致).*")
+            &&end.matches("(?s).*(毕业证|证书|学历信息|领证|领取文凭).*");
+        boolean applicationOnly=s(last,"evidence").matches("(?s).*(申请表|申请回执|受理单|受理回执|提交截图).*");
+        if(diploma(goal,s(path,"mode"))&&(!received||applicationOnly))
             gaps.put("最后一步没有明确核实毕业结果，申请受理不能替代获证");
         if(testing(goal,s(path,"mode"))&&!end.matches("(?s).*(实战|独立|交付|验收|陌生|项目|报告).*"))
             gaps.put("最后一步应有能够独立完成测试工作的实战证据");

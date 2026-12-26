@@ -64,6 +64,36 @@ final class ScenePlan {
         return list;
     }
     static int accepted(JSONObject x){return o(o(x,"sceneDraft"),"accepted").length();}
+    static JSONObject rewriteDraft(JSONObject source,String actionId,String placement,String note){
+        verify(source,a(source,"process"));
+        if(source.optInt("cursor")!=0||source.has("sceneDraft"))
+            throw new IllegalArgumentException("只能在执行前且没有待补草稿时改写");
+        int index=Fusion.indexOf(actions(source),actionId);
+        if(index<0||!Arrays.asList(PLACEMENT).contains(placement))throw new IllegalArgumentException("未知行动或时机");
+        JSONObject x=copy(source),valid=obj();JSONArray stages=a(x,"process");
+        for(int i=0;i<stages.length();i++)if(i!=index){
+            JSONObject stage=at(stages,i);put(valid,s(stage,"actionId"),stage);
+        }
+        JSONObject draft=obj("accepted",valid,"rewriteId",actionId,"position",placement,"note",note,
+            "original",s(at(stages,index),"narrative"));
+        Works.copyOnto(draft,x);put(x,"sceneDraft",draft);return x;
+    }
+    static void finishRewrite(JSONObject x,JSONObject response,String provider){
+        JSONObject draft=o(x,"sceneDraft");
+        String id=req(draft,"rewriteId");
+        int target=Fusion.indexOf(actions(x),id);
+        JSONArray stages=accept(x,response,provider);
+        if(stages.length()==0)throw new IllegalArgumentException("原版本已保留。"+s(o(draft,"errors"),id));
+        JSONObject changed=at(stages,target);
+        if(s(changed,"narrative").equals(s(draft,"original")))throw new IllegalArgumentException("没有产生新的段落，原版本已保留");
+        put(changed,"placement",s(draft,"position"));
+        put(x,"process",stages);Works.attach(x,draft);
+        JSONArray updated=primaryMapping(x),old=a(x,"mapping"),result=arr();
+        for(int i=0;i<updated.length();i++)
+            result.put(i==target||old.length()!=updated.length()?at(updated,i):at(old,i));
+        put(x,"mapping",result);x.remove("sceneDraft");x.remove("mappingMismatch");put(x,"status","ready");
+        Archive.recordProcess(x,"rewrite");Archive.recordMapping(x,"rewrite");
+    }
     static String prompt(JSONObject x,boolean search){
         JSONArray acts=actions(x),ids=pending(x),outline=arr(),tasks=arr(),traits=arr();
         JSONObject draft=o(x,"sceneDraft"),valid=o(draft,"accepted"),errors=o(draft,"errors");
@@ -75,6 +105,11 @@ final class ScenePlan {
             JSONObject task=copy(act);
             put(task,"phase",Fusion.PHASES[slots[i]]);
             put(task,"position",PLACEMENT[intent(act)]);
+            if(id.equals(s(draft,"rewriteId"))){
+                put(task,"original",s(draft,"original"));
+                put(task,"position",s(draft,"position"));
+                put(task,"edit","仅改写原段，按指定局部时机调整行动在段内的切入点，衔接前后文。用户要求："+s(draft,"note"));
+            }
             if(act.has("how"))put(task,"methodHint","lead 或 cue 中自然引用 how 中一段具体操作原词，至少两个连续字符");
             if(i>0){
                 JSONObject prev=at(acts,i-1),before=o(valid,s(prev,"id"));

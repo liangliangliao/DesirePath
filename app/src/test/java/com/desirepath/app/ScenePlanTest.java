@@ -112,6 +112,23 @@ public class ScenePlanTest {
         assertEquals(s(at(a(loaded,"process"),0),"cue"),s(at(a(row,"transfers"),0),"quote"));
         ScenePlan.verify(loaded,a(loaded,"process"));
     }
+    @Test public void individualRewriteIsBoundedAndVersioned(){
+        JSONObject x=journey(3);generate(x);put(x,"status","ready");
+        put(at(a(x,"mapping"),2),"auditBasis","保留其他行动的复核");
+        Archive.recordProcess(x,"generate");Archive.recordMapping(x,"map");
+        JSONObject next=ScenePlan.rewriteDraft(x,"A2",ScenePlan.PLACEMENT[3],"找漏项");
+        assertEquals(1,ScenePlan.pending(next).length());
+        String prompt=ScenePlan.prompt(next,true);
+        assertTrue(prompt.contains("找漏项"));assertTrue(prompt.contains("nextOpening"));assertTrue(prompt.contains("previousEnding"));
+        JSONObject result=batch(next);put(at(a(result,"stages"),0),"lead","我们对照清单，发现了遗漏。");
+        ScenePlan.finishRewrite(next,result,"xai");
+        assertEquals("M2",s(next,"mappingId"));assertEquals("P2",s(next,"processId"));
+        assertEquals("保留其他行动的复核",s(at(a(next,"mapping"),2),"auditBasis"));
+        assertEquals(ScenePlan.PLACEMENT[3],s(at(a(next,"process"),1),"placement"));
+        assertNotEquals(s(at(a(x,"process"),1),"lead"),s(at(a(next,"process"),1),"lead"));
+        Archive.restoreMapping(next,Archive.findMapping(next,"M1"));
+        assertEquals(s(at(a(x,"process"),1),"lead"),s(at(a(next,"process"),1),"lead"));
+    }
     @Test public void oldPathsCanUseStrictGenerationWithoutEditingOldHistory(){
         JSONObject x=new DomainTest().mappedSession(samples.root,false);
         Archive.recordProcess(x,"generate");String old=a(x,"processHistory").toString();

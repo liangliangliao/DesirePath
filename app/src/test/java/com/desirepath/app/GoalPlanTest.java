@@ -31,7 +31,9 @@ public class GoalPlanTest {
     @Test public void diplomaHasAnEndBeyondApplication(){
         put(goal,"title","参加高等教育自学考试获得会计毕业证书");
         String prompt=GoalPlan.request(root,goal,obj(),arr(),"");
-        assertTrue(prompt.contains("前置学历"));assertTrue(prompt.contains("课程矩阵"));assertTrue(prompt.contains("领取")||prompt.contains("领证"));
+        assertTrue(prompt.contains("前置学历"));
+        assertTrue(prompt.contains("课程矩阵"));
+        assertTrue(prompt.contains("领取毕业证书"));
         assertTrue(prompt.contains("不承诺成功"));assertFalse(prompt.contains("3–5条"));
         JSONObject prep=group("报考",arr(task("核对专业计划","课程清单","准备"),task("完成报名报考","报名回执","初试")));
         JSONObject exam=group("考试",arr(task("真题练习","试卷","练习"),task("参加考试核对成绩","成绩表","检验"),task("核对实践环节","考核记录","检验")));
@@ -46,6 +48,13 @@ public class GoalPlanTest {
         assertTrue(at(a(plan,"actions"),1).has("gate"));
         assertFalse(at(a(plan,"actions"),0).has("gate"));
         assertEquals(3,a(plan,"milestones").length());
+    }
+    @Test public void graduationApplicationWithCertificateInItsNameIsNotAResult(){
+        put(goal,"title","自考会计毕业证");
+        JSONObject submitted=task("提交毕业证书申请","申请回执","交付");
+        put(submitted,"doneState","收到毕业证书申请的受理回执");
+        JSONObject draft=GoalPlan.compile(raw(group("办理",arr(submitted))),goal,obj());
+        assertTrue(a(draft,"gaps").toString().contains("申请受理不能替代获证"));
     }
     @Test public void testingTargetRequiresAnIndependentProject(){
         put(goal,"title","自学软件测试工程师从零基础到熟练掌握");

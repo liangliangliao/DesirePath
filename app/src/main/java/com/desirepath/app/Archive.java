@@ -118,6 +118,7 @@ final class Archive {
         return null;
     }
     static String reasonLabel(String reason){
+        if("rewrite".equals(reason))return "调整单段切入时机";
         if("generate".equals(reason))return "首次生成";
         if("regenerate".equals(reason))return "重新生成";
         if("map".equals(reason))return "首次映射";
