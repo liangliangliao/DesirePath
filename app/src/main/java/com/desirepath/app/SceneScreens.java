@@ -20,15 +20,22 @@ final class SceneScreens {
             ui.toast("草稿来自 "+Providers.label(s(draft,"provider"))+"，请切回该服务继续，或清除分段草稿");return;
         }
         String prompt=ui.renderProcess(x);
-        String batch=Fusion.joinIds(ScenePlan.pending(x));
-        ui.runProcessAi("编写并核对 "+batch,prompt,response->{
+        JSONArray ids=ScenePlan.pending(x);
+        String batch=Fusion.joinIds(ids);
+        ui.runProcessAi(ids,"编写并核对 "+batch,prompt,response->{
             JSONObject next=copy(x);
             JSONArray complete=ScenePlan.accept(next,response,provider);
             JSONObject pending=o(next,"sceneDraft");
             if(complete.length()==0){
                 ui.replaceSession(x,next);
-                if(o(pending,"errors").length()==0)run(next);
-                else ui.toast("已保留核对通过的段落，点击继续只补待写部分");
+                int saved=ScenePlan.accepted(next)-ScenePlan.accepted(x);
+                if(saved==ids.length())run(next);
+                else if(pending.optBoolean("splitRepair")){
+                    String first=ScenePlan.pending(next).optString(0);
+                    new AlertDialog.Builder(ui).setTitle("本批已保存 "+saved+" / "+ids.length()+" 段")
+                        .setMessage(first+" · "+s(o(pending,"errors"),first)+"。继续后会逐项补写本批未通过的段落，再按原顺序生成后续内容。每次请求可能单独计费。")
+                        .setNegativeButton("稍后继续",null).setPositiveButton("从 "+first+" 继续",(d,w)->ui.perform(()->run(next))).show();
+                }else ui.toast("本批已保存 "+saved+" / "+ids.length()+" 段，可继续补写未通过项");
                 return;
             }
             put(next,"process",complete);
@@ -72,7 +79,9 @@ final class SceneScreens {
                 .setMessage("已完成的过程和映射版本不受影响。").setNegativeButton("取消",null)
                 .setPositiveButton("清除",(d,w)->ui.perform(()->{JSONObject next=copy(x);next.remove("sceneDraft");ui.replaceSession(x,next);})).show());
         }
-        ui.muted(c,"每批最多 "+ScenePlan.BATCH+" 项，预计还需 "+((n-done+ScenePlan.BATCH-1)/ScenePlan.BATCH)+" 次请求。分批自动继续并保存。"+(ui.processUsesAzure()?"":"xAI 每批使用联网搜索，可能分别计费。"));
+        boolean split=o(x,"sceneDraft").optBoolean("splitRepair");
+        if(split)ui.label(c,"下次单独补写 · "+Fusion.joinIds(ScenePlan.pending(x)));
+        ui.muted(c,"每批最多 "+ScenePlan.BATCH+" 项，预计还需 "+ScenePlan.remainingRequests(x)+" 次请求。分批自动继续并保存。"+(ui.processUsesAzure()?"":"xAI 每批使用联网搜索，可能分别计费。"));
         ui.btn(c,draft?"继续生成待写段落":current?"重新生成正文和主目标映射":"生成全部正文和主目标映射",!current||draft,()->ui.perform(()->run(x)));
     }
     void read(JSONObject x,JSONArray stages,Runnable back){
@@ -109,7 +118,7 @@ final class SceneScreens {
             if(!s(x,"processProviderUsed").isEmpty()&&!provider.equals(s(x,"processProviderUsed")))
                 throw new IllegalArgumentException("请先切回生成这份过程的服务");
             JSONObject next=ScenePlan.rewriteDraft(x,s(act,"id"),ui.val(where),ui.val(note));
-            ui.runProcessAi("改写 "+s(act,"id"),ui.renderProcess(next),response->{
+            ui.runProcessAi(ScenePlan.pending(next),"改写 "+s(act,"id"),ui.renderProcess(next),response->{
                 JSONObject candidate=copy(next);
                 ui.markProcessProvider(candidate);ui.markMappingProvider(candidate);
                 ScenePlan.finishRewrite(candidate,response,provider);

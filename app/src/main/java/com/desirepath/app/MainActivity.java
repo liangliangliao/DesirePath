@@ -315,7 +315,7 @@ public class MainActivity extends Activity {
     }
     void mapNow(JSONObject x,int start,String feedback){mapWithPlan(x,x,start,feedback);}
     void mapWithPlan(JSONObject x,JSONObject source,int start,String feedback){
-        runMappingAi("生成行动映射",Planning.draft(source,linkedGoals(x),start,feedback),r->{
+        runRoleAi(mappingRoute(),RoleOutput.mapping(Fusion.remainingBeats(source,start).length()),"生成行动映射",Planning.draft(source,linkedGoals(x),start,feedback),r->{
             JSONArray rows=Planning.validate(r,source,start);
             JSONObject next=copy(source);
             put(next,"mapping",Planning.merged(x,start,rows));
@@ -335,7 +335,7 @@ public class MainActivity extends Activity {
         JSONArray remaining=arr(),rows=a(x,"mapping"),changes=a(x,"adjustments");
         for(int i=start;i<rows.length();i++)remaining.put(copy(at(rows,i)));
         String feedback=changes.length()==0?"":s(at(changes,changes.length()-1),"feedback");
-        runMappingAi("可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
+        runRoleAi(mappingRoute(),RoleOutput.audit(remaining.length()),"可选复核（已保存的映射可继续使用）",Planning.audit(x,linkedGoals(x),start,feedback,remaining),r->{
             String issues=Planning.check(remaining,r);
             JSONObject next=copy(x);
             put(next,"mapping",Planning.merged(x,start,remaining));
@@ -627,18 +627,17 @@ public class MainActivity extends Activity {
         try{return Providers.azureReady(address(Route.AZURE),modelFor(Route.AZURE),!store.getKey("azure").isEmpty());}
         catch(Exception e){return false;}
     }
-    void runProcessAi(String message,String prompt,Result result){
-        runRoleAi(processRoute(),message,prompt,result);
+    void runProcessAi(JSONArray ids,String message,String prompt,Result result){
+        runRoleAi(processRoute(),RoleOutput.scenes(ids),message,prompt,result);
     }
-    void runMappingAi(String message,String prompt,Result result){
-        runRoleAi(mappingRoute(),message,prompt,result);
-    }
-    void runRoleAi(Route route,String message,String prompt,Result result){
+    String compatibilityModel="";
+    void runRoleAi(Route route,RoleOutput role,String message,String prompt,Result result){
         if(route==Route.AZURE){
             if(!azureConfigured()){new AlertDialog.Builder(this).setTitle("需配置 Azure").setMessage(Providers.missingAzureMessage()).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
             if(!store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false)){new AlertDialog.Builder(this).setTitle("需单独授权").setMessage(Providers.missingConsentMessage(true)).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;}
         }
-        runAi(route,message,prompt,result,true);
+        if(route.xai()&&modelFor(route).equals(compatibilityModel))role=role.compatible();
+        runAi(route,message,prompt,result,role,null);
     }
     String modelFor(Route route){return route==Route.GENERAL?store.model():store.prefs.getString(route.slot()+"model",route.xai()?"grok-4.7":"");}
     String address(Route route){return route.xai()?Route.GROK:route==Route.AZURE?store.prefs.getString("azureendpoint",""):store.endpoint();}
@@ -940,19 +939,16 @@ public class MainActivity extends Activity {
             applyScreenshotPolicy();
         }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.24");
+        muted(privacy,"DesirePath V2.6.25");
     }
     interface Result {void accept(JSONObject result);}
-    void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}
-    void runAi(Route route,String message,String prompt,Result result,boolean processMapping){
-        runAi(route,message,prompt,result,processMapping,null);
-    }
+    void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,null,null);}
     void runPlanAi(String message,String prompt,boolean stream,Result result){
-        runAi(general(),message,prompt,result,false,stream?PlanStream.Mode.STREAM:PlanStream.Mode.BUFFERED);
+        runAi(general(),message,prompt,result,null,stream?PlanStream.Mode.STREAM:PlanStream.Mode.BUFFERED);
     }
-    private void runAi(Route route,String message,String prompt,Result result,boolean processMapping,PlanStream.Mode planMode){
+    private void runAi(Route route,String message,String prompt,Result result,RoleOutput role,PlanStream.Mode planMode){
         if(busy)return;
-        if(processMapping){
+        if(role!=null){
             if(!Providers.processConsent(route==Route.AZURE,store.prefs.getBoolean("xaiaiConsent",false),store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false))){
                 new AlertDialog.Builder(this).setTitle("需配置 AI 服务").setMessage(Providers.missingConsentMessage(route==Route.AZURE)).setPositiveButton("前往设置",(d,w)->settings()).setNegativeButton("取消",null).show();return;
             }
@@ -979,7 +975,7 @@ public class MainActivity extends Activity {
         });
         worker.submit(()->{
             try{
-                JSONObject response=Ai.send(route,endpoint,key,model,prompt,false,progress,planMode);
+                JSONObject response=Ai.send(route,endpoint,key,model,prompt,false,progress,planMode,role);
                 runOnUiThread(()->{
                     if(active!=progress||isFinishing()||isDestroyed())return;
                     active=null;busy=false;dialog.dismiss();perform(()->result.accept(response));
@@ -998,9 +994,17 @@ public class MainActivity extends Activity {
                             if("等待响应头".equals(progress.phase))detail+="若反复在此处断开，可换网络或在设置中切换部署，再从当前步骤继续。";
                         }
                         AlertDialog.Builder failed=new AlertDialog.Builder(this).setTitle(message+" · 请求失败")
-                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,processMapping,planMode));
+                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,role,planMode));
+                        if(role!=null&&role.structured&&route.xai()&&
+                            (reason.startsWith("HTTP 400 ")||reason.startsWith("HTTP 422 "))){
+                            detail+="\n如果模型不支持结构化输出，兼容重试会在本次打开应用期间对该模型省略格式参数，联网设置保持不变。";
+                            failed.setNeutralButton("兼容重试",(d,w)->{
+                                compatibilityModel=model;
+                                runAi(route,message,prompt,result,role.compatible(),null);
+                            });
+                        }
                         if(detail.contains("模型返回预览")){
-                            TextView view=txt(detail,15,Color.rgb(34,38,56),false);view.setTextIsSelectable(true);view.setPadding(dp(20),dp(12),dp(20),dp(12));
+                            TextView view=txt(detail,15,WHITE,false);view.setBackgroundColor(PANEL);view.setTextIsSelectable(true);view.setPadding(dp(20),dp(12),dp(20),dp(12));
                             ScrollView scroll=new ScrollView(this);scroll.addView(view);failed.setView(scroll);
                         }else failed.setMessage(detail);
                         failed.show();

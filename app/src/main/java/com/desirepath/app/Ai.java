@@ -49,7 +49,7 @@ final class Ai {
             "理由仍须说明该阶段的情绪弧线如何对应这些行动要克服的障碍、要训练的能力和完成后的状态；若把阶段改配到其他行动，理由应不再成立。可以提到整体目标和前后阶段，但必须写清当前这一组自己的行动。"+
             "若阶段带有 analogy，reason 要写出 sharedTrait，也就是这一步现实行动与这段戏的底层同构；turn 要写出 setback 如何转到 breakthrough；adjust 要沿用同一组挫折到破局的调整，不能只写表面道具。"+
             "trigger 写明阶段进行到哪一个具体时刻开始做现实行动；turn 写明场景中的转折；record 写明事后如何记录证据。若阶段带有 cue（场景暗号），trigger 或 turn 要引用这句台词或动作，作为用户开始现实行动的锚点。adjust 写明过程中出现紧绷、尚未适应或节奏不对时，用户在现实中如何针对该行动的真实障碍进行调整，不能只描写阻力。instruction、evidence、pace、fallback 均为非空字符串。"+
-            "每组还要写明 phase（性爱进程）和 goalPhase（对应的目标进程），并与阶段保持一致。"+
+            "没有个人预案的分组将 transfers 设为 []。每组还要写明 phase（性爱进程）和 goalPhase（对应的目标进程），并与阶段保持一致。"+
             "仅同一证据可共享时列出次要目标。secondary 无匹配时为 []，每项含 goalId、action、reason、evidence。返回单个 JSON 对象，键 mapping 对应数组。"+
             Traits.mapContext(session)+"节奏要求："+Planning.loadRule(params)+"，状态："+s(params,"emotion")+"，阻力："+s(params,"resistance")+
             "\n主目标："+s(session,"goalTitle")+"\n目标："+goals+"\n已定机制分组："+pairs+"\n用户反馈："+feedback;
@@ -71,6 +71,11 @@ final class Ai {
         return send(route,endpoint,key,model,prompt,probe,progress,null);
     }
     static Request request(Route route,String endpoint,String key,String model,String prompt,boolean probe,PlanStream.Mode mode)throws Exception{
+        return request(route,endpoint,key,model,prompt,probe,mode,null);
+    }
+    static Request request(Route route,String endpoint,String key,String model,String prompt,boolean probe,PlanStream.Mode mode,RoleOutput role)throws Exception{
+        if(role!=null&&(probe||mode!=null||route==Route.GENERAL||
+            (route.xai()&&role.scenes()!=(route==Route.PROCESS))))throw new IllegalArgumentException("角色任务与接口不匹配");
         if(mode!=null&&(probe||route.xai()))throw new IllegalArgumentException("计划接口与任务不匹配");
         URL url=new URL(route.endpoint(endpoint));
         if(!"https".equalsIgnoreCase(url.getProtocol())||url.getHost().isEmpty()||url.getUserInfo()!=null)throw new IllegalArgumentException("仅支持有效的 HTTPS API 地址");
@@ -80,6 +85,10 @@ final class Ai {
         Request.Builder builder=new Request.Builder().url(url).header(header,"Authorization".equals(header)?"Bearer "+key:key);
         if(wire==AzureWire.CLAUDE)builder.header("anthropic-version","2023-06-01");
         JSONObject payload=wire==null?route.payload(model,prompt):wire.body(model,prompt,probe);
+        if(role!=null){
+            builder.tag(RoleOutput.class,role);
+            if(route.xai()&&role.structured)put(payload,"text",obj("format",role.format()));
+        }
         if(route.xai()||mode==PlanStream.Mode.STREAM){
             put(payload,"stream",true);
             builder.header("Accept","text/event-stream");
@@ -88,7 +97,10 @@ final class Ai {
         return builder.post(mode==null?body:Transport.oneShot(body)).build();
     }
     static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe,Transport.Progress progress,PlanStream.Mode mode)throws Exception{
-        Request request=request(route,endpoint,key,model,prompt,probe,mode);
+        return send(route,endpoint,key,model,prompt,probe,progress,mode,null);
+    }
+    static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe,Transport.Progress progress,PlanStream.Mode mode,RoleOutput role)throws Exception{
+        Request request=request(route,endpoint,key,model,prompt,probe,mode,role);
         return receive(route,request,key,probe,progress,mode);
     }
     static JSONObject receive(Route route,Request request,String key,boolean probe,Transport.Progress progress,PlanStream.Mode mode)throws Exception{
@@ -102,13 +114,15 @@ final class Ai {
             return obj("ok",true);
         }
         String raw=content;
-        content=extractJson(content);
+        RoleOutput role=request.tag(RoleOutput.class);
+        if(role==null)content=extractJson(content);
         if(content.isEmpty())throw new IOException("AI 未返回可用结果");
         try{
-            JSONObject parsed=parseModelJson(content);
+            JSONObject parsed=role==null?parseModelJson(content):RoleJson.parse(content,role);
             if(route==Route.PROCESS)put(parsed,"_citations",Works.citations(response));
             return parsed;
         }catch(JSONException e){
+            if(role!=null)throw new IOException("未能读取 "+role.root+" 数组，原记录已保留。\n模型返回预览："+preview(raw,key),e);
             throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。\n模型返回预览："+preview(raw,key));
         }
     }

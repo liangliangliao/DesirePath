@@ -56,12 +56,25 @@ final class ScenePlan {
         return out;
     }
     static JSONArray pending(JSONObject x){
-        JSONArray actions=actions(x),list=arr();JSONObject valid=o(o(x,"sceneDraft"),"accepted");
+        JSONArray actions=actions(x),list=arr();
+        JSONObject draft=o(x,"sceneDraft"),valid=o(draft,"accepted");
+        if(draft.optBoolean("splitRepair")){
+            for(int i=0;i<actions.length();i++){
+                String id=s(at(actions,i),"id");
+                if(!valid.has(id)&&o(draft,"errors").has(id))return arr(id);
+            }
+        }
         for(int i=0;i<actions.length()&&list.length()<BATCH;i++){
             String id=s(at(actions,i),"id");
             if(!valid.has(id))list.put(id);
         }
         return list;
+    }
+    static int remainingRequests(JSONObject x){
+        JSONObject draft=o(x,"sceneDraft");
+        int single=draft.optBoolean("splitRepair")?o(draft,"errors").length():0;
+        int normal=Math.max(0,actions(x).length()-accepted(x)-single);
+        return single+(normal+BATCH-1)/BATCH;
     }
     static int accepted(JSONObject x){return o(o(x,"sceneDraft"),"accepted").length();}
     static JSONObject rewriteDraft(JSONObject source,String actionId,String placement,String note){
@@ -136,6 +149,7 @@ final class ScenePlan {
             "mechanism 要逐字包含 capability，写清为什么这个时刻最适合这项行动，换成别的行动为何不成立。analogy 写出两边共同的特点、努力、挫折、调整和可感知的回报。adjust 给出遇到 barrier 时现实里可立即做的具体替代动作。"+
             "个人预案只作假设，不作搜索词："+traits+"。本批任务："+tasks+
             ProcessTemplate.worksInstruction(x,search)+
+            "\n只返回一个合法 JSON 对象。字段名使用英文双引号，台词内的引号用中文引号或正确转义，换行写成 \\n，不能在字符串外附加说明。"+
             "\n请直接返回 JSON：{\"stages\":[{\"actionId\":\"行动原编号\",\"title\":\"段名\",\"lead\":\"引入\",\"cue\":\"带动作短语的转折\",\"effect\":\"带成果名的反馈\",\"mechanism\":\"时机与能力的联系\",\"resistance\":\"如有则填写\",\"adjust\":\"现实调整\",\"analogy\":{\"sharedTrait\":\"共同点\",\"effort\":\"努力\",\"setback\":\"挫折\",\"breakthrough\":\"转折\",\"payoff\":\"回报\"}}],\"relatedWorks\":[]}";
     }
     static String text(JSONObject row,String k){return GoalPlan.required(row,k,"正文");}
@@ -192,16 +206,23 @@ final class ScenePlan {
         JSONArray acts=actions(x),ids=pending(x),rows=a(result,"stages");
         JSONObject draft=o(x,"sceneDraft");
         if(draft.has("provider")&&!provider.equals(s(draft,"provider")))throw new IllegalArgumentException("请先切回原服务或清除分段草稿");
-        JSONObject valid=o(draft,"accepted"),errors=obj();int[] slots=phases(acts);
+        boolean partial=result.optBoolean(RoleJson.PARTIAL);
+        boolean split=partial||draft.optBoolean("splitRepair");
+        JSONObject valid=o(draft,"accepted"),errors=split?copy(o(draft,"errors")):obj();
+        int[] slots=phases(acts);
         int prior=valid.length();
         for(int j=0;j<ids.length();j++){
             String id=ids.optString(j);int index=Fusion.indexOf(acts,id);
+            errors.remove(id);
             JSONObject row=null;int count=0;
             for(int k=0;k<rows.length();k++){
                 JSONObject candidate=rows.optJSONObject(k);
                 if(candidate!=null&&id.equals(s(candidate,"actionId"))){count++;row=candidate;}
             }
-            if(count!=1){put(errors,id,count==0?"缺少该行动的正文":"同一编号出现多次");continue;}
+            if(count!=1){
+                String missing=partial?"本段 JSON 不完整，请按原编号单独补写":"缺少该行动的正文";
+                put(errors,id,count==0?missing:"同一编号出现多次");continue;
+            }
             try{put(valid,id,stage(row,at(acts,index),index,slots[index]));}
             catch(IllegalArgumentException invalid){put(errors,id,invalid.getMessage());}
         }
@@ -216,6 +237,8 @@ final class ScenePlan {
             put(draft,"relatedWorks",works);
             put(draft,"worksStatus",works.length()>0?Works.SEARCHED:s(accepted,"worksStatus"));
         }
+        if(split&&errors.length()>0)put(draft,"splitRepair",true);
+        else draft.remove("splitRepair");
         put(draft,"accepted",valid);put(draft,"errors",errors);put(draft,"provider",provider);put(x,"sceneDraft",draft);
         JSONArray stages=arr();
         if(valid.length()==acts.length()){
