@@ -11,7 +11,8 @@ public class UpgradeTest {
         JSONObject session=new DomainTest().session(Domain.initial(),false);
         String rendered=ProcessTemplate.render(session,"custom {{角色}}");
         assertTrue(rendered.contains("custom JULIA"));
-        assertFalse(rendered.contains("持续阅读"));
+        assertTrue(rendered.contains("确定阅读材料"));
+        assertTrue(rendered.contains("行动与机制"));
         assertFalse(rendered.contains(Planning.loadRule(o(session,"params"))));
         JSONArray input=a(Route.PROCESS.payload("test",rendered),"input");
         assertEquals(1,input.length());
@@ -19,13 +20,15 @@ public class UpgradeTest {
         assertEquals(rendered,s(at(input,0),"content"));
     }
     @Test public void auditIsIndependent(){
-        JSONObject x=new DomainTest().session(Domain.initial(),false);
+        JSONObject x=new DomainTest().mappedSession(Domain.initial(),false);
         JSONArray rows=copy(a(x,"mapping"));
         String review=Planning.audit(x,arr(),0,"",rows);
         assertTrue(review.contains("checks"));
-        assertFalse(review.contains("准备阶段"));
+        assertTrue(review.contains("反事实"));
+        assertTrue(review.contains("准备阶段"));
         assertFalse(review.contains("返回单个 JSON 对象"));
         assertFalse(Planning.draft(x,arr(),0,"").contains("checks"));
+        assertTrue(Planning.draft(x,arr(),0,"").contains("trigger"));
     }
     @Test public void failedAuditCannotMutateSavedMapping(){
         JSONObject x=new DomainTest().session(Domain.initial(),false);
@@ -35,14 +38,14 @@ public class UpgradeTest {
         catch(IllegalArgumentException ok){assertEquals(before,x.toString());}
     }
     @Test public void reorderedRowsPreserveActionBindings(){
-        JSONObject x=new DomainTest().session(Domain.initial(),false);
+        JSONObject x=new DomainTest().mappedSession(Domain.initial(),false);
         JSONArray rows=a(x,"mapping");
         JSONArray ordered=Planning.validate(obj("mapping",arr(at(rows,1),at(rows,2),at(rows,0))),x,0);
         assertEquals("A1",s(at(ordered,0),"actionId"));
         assertEquals(3,ordered.length());
     }
     @Test(expected=IllegalArgumentException.class) public void duplicateStillRejected(){
-        JSONObject x=new DomainTest().session(Domain.initial(),false);
+        JSONObject x=new DomainTest().mappedSession(Domain.initial(),false);
         JSONArray rows=a(x,"mapping");
         Planning.validate(obj("mapping",arr(at(rows,1),at(rows,1),at(rows,0))),x,0);
     }

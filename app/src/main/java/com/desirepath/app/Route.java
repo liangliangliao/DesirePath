@@ -25,7 +25,8 @@ enum Route {
         if(this==PROCESS){
             put(body,"tools",arr(obj("type","web_search")));
             put(body,"tool_choice","required");
-            put(body,"max_turns",3);
+            put(body,"include",arr("web_search_call.action.sources","no_inline_citations"));
+            put(body,"max_turns",5);
             if(model.matches("grok-4[.][3567]"))put(body,"reasoning",obj("effort","low"));
         }
         return body;

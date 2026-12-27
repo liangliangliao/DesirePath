@@ -23,7 +23,10 @@ public class RouteTest {
         JSONObject body=Route.PROCESS.payload("grok","hello");
         assertEquals("required",s(body,"tool_choice"));
         assertEquals("web_search",s(at(a(body,"tools"),0),"type"));
+        assertEquals("web_search_call.action.sources",a(body,"include").optString(0));
+        assertEquals("no_inline_citations",a(body,"include").optString(1));
         assertFalse(body.optBoolean("store",true));
+        assertEquals(5,body.optInt("max_turns"));
         assertFalse(Route.MAPPING.payload("grok","hello").has("tools"));
     }
     JSONObject mock(String status){

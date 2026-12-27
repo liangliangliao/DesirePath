@@ -3,4 +3,5 @@
 local.properties
 *.jks
 *.keystore
+# Test-only debug signing key is tracked: app/signing/desirepath-debug-test.p12
 .idea/
