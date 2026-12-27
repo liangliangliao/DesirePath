@@ -13,6 +13,21 @@ final class Transport {
         .connectTimeout(25,TimeUnit.SECONDS).readTimeout(240,TimeUnit.SECONDS)
         .writeTimeout(60,TimeUnit.SECONDS).callTimeout(10,TimeUnit.MINUTES)
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
+    // Allow alternative DNS routes before upload. Only use this client with a non-replayable POST.
+    static final OkHttpClient PLAN_CLIENT=CLIENT.newBuilder().retryOnConnectionFailure(true).build();
+    static RequestBody oneShot(RequestBody body){
+        return new RequestBody(){
+            private boolean started;
+            @Override public boolean isOneShot(){return true;}
+            @Override public MediaType contentType(){return body.contentType();}
+            @Override public long contentLength()throws IOException{return body.contentLength();}
+            @Override public synchronized void writeTo(okio.BufferedSink sink)throws IOException{
+                if(started)throw new java.net.ProtocolException("已提交过本段，请手动确认后重试");
+                started=true;
+                body.writeTo(sink);
+            }
+        };
+    }
     static final int LIMIT=8*1024*1024;
     static final class Progress {
         final long start=System.nanoTime();
@@ -42,7 +57,8 @@ final class Transport {
         OkHttpClient client=CLIENT;
         if(planning){
             progress.phase="连接计划服务";
-            client=CLIENT.newBuilder().eventListener(new okhttp3.EventListener(){
+            if(request.body()==null||!request.body().isOneShot())throw new IllegalArgumentException("计划请求不能自动重发");
+            client=PLAN_CLIENT.newBuilder().eventListener(new okhttp3.EventListener(){
                 @Override public void requestBodyStart(Call call){progress.phase="发送计划条件";}
                 @Override public void requestBodyEnd(Call call,long byteCount){progress.phase="等待响应头";}
             }).build();
@@ -106,7 +122,9 @@ final class Transport {
                 boolean waiting="等待响应头".equals(progress.phase);
                 if(e instanceof EOFException&&stream&&receivedHeaders)reason="未收到完整结束事件";
                 String phase=planning||waiting||"读取响应".equals(progress.phase)?"":"读取响应 · ";
-                throw new InterruptedIOException(reason+" · "+phase+progress.summary()+trace);
+                InterruptedIOException failure=new InterruptedIOException(reason+" · "+phase+progress.summary()+trace);
+                failure.initCause(e);
+                throw failure;
             }
             throw e;
         }finally{progress.call=null;}

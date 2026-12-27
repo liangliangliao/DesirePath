@@ -1,6 +1,8 @@
 package com.desirepath.app;
 
 import java.io.*;
+import java.net.InetAddress;
+import java.util.Arrays;
 import org.json.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -138,6 +140,33 @@ public class PlanNetworkTest {
             server.enqueue(new MockResponse().setResponseCode(400).setBody(KEY));
             IOException e=assertThrows(IOException.class,()->post(server,Route.AZURE,CHAT,"总纲",new Transport.Progress(),STREAM));
             assertTrue(e.getMessage().contains("取消流式"));assertFalse(e.getMessage().contains(KEY));
+            assertEquals(1,server.getRequestCount());
+        }
+    }
+    @Test public void connectCanTryAnotherAddressBeforePostingButBodyCannotReplay()throws Exception{
+        try(MockWebServer server=new MockWebServer()){
+            InetAddress listening=InetAddress.getByName("127.0.0.1");
+            server.start(listening,0);
+            server.enqueue(new MockResponse().setBody("ok"));
+            okhttp3.OkHttpClient client=Transport.PLAN_CLIENT.newBuilder()
+                .proxy(java.net.Proxy.NO_PROXY)
+                .dns(host->Arrays.asList(InetAddress.getByName("127.0.0.2"),listening)).build();
+            Request req=request(Route.GENERAL,CHAT,"总纲",STREAM).newBuilder()
+                .url(server.url(CHAT).newBuilder().host("plan.test").build()).build();
+            assertTrue(req.body().isOneShot());
+            try(okhttp3.Response response=client.newCall(req).execute()){
+                assertEquals("ok",response.body().string());
+            }
+            assertEquals(1,server.getRequestCount());
+            assertThrows(java.net.ProtocolException.class,()->req.body().writeTo(new Buffer()));
+        }
+    }
+    @Test public void serverRetryHintDoesNotReplayPaidPost()throws Exception{
+        try(MockWebServer server=new MockWebServer()){
+            server.enqueue(new MockResponse().setResponseCode(503).setHeader("Retry-After","0"));
+            server.enqueue(chunks(chat(obj("ok",true))));
+            IOException e=assertThrows(IOException.class,()->post(server,Route.AZURE,CHAT,"计划",new Transport.Progress(),STREAM));
+            assertTrue(e.getMessage().contains("503"));
             assertEquals(1,server.getRequestCount());
         }
     }

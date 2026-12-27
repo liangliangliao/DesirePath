@@ -84,7 +84,8 @@ final class Ai {
             put(payload,"stream",true);
             builder.header("Accept","text/event-stream");
         }
-        return builder.post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
+        RequestBody body=RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"));
+        return builder.post(mode==null?body:Transport.oneShot(body)).build();
     }
     static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe,Transport.Progress progress,PlanStream.Mode mode)throws Exception{
         Request request=request(route,endpoint,key,model,prompt,probe,mode);
