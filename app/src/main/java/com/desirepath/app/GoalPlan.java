@@ -62,15 +62,12 @@ final class GoalPlan {
             put(user,"上次检查待补",a(old,"gaps"));
             if(old.has("evaluation"))put(user,"反向核验意见",o(old,"evaluation"));
         }
-        return "你是负责把目标做成的计划师。只交付一份可执行的完整计划。先定义最终真实结果和能证明它的材料，再从结果倒推必要条件、依赖、可控任务、外部审批及失败分支，最后按可执行顺序输出。"+
-            "对照原目标逐条查漏。每个里程碑的交付应当能支撑下一步，写清前置条件和验收门槛，未达标如何退回补救。最后一个行动必须实际验证最终结果，而非总结、申请或打卡。"+
-            "从用户起点安排到终点。期限或时间预算不够就列出差额和替代时程，不承诺成功。条件不全也给出有条件的全程计划，把影响路径的未知信息写入核验清单，说明向谁查及结果如何改变安排。"+
-            "给第一天的第一步、每周固定安排、阶段起止窗口、每次时长与频率。长周期重复训练写清逐轮变更、停止标准和例外处理，不能把多项独立交付塞进同一行动。"+
-            "按目标复杂程度决定项数。每项写成可照做的操作，含具体输入、步骤、产物和通过标准。action 用独特、自然、简短的动宾短语（例如核对课程清单），evidence 用具体成果短名（例如缺考标记表），详细操作放 how。"+
-            "moment 从"+Arrays.toString(INTENTS)+"中按该项真正的任务性质选。总量按周核算，weeklyMinutes 是最忙一周的预计投入分钟数。"+
-            guidance(goal,mode)+Traits.pathContext(root,goal)+"\n用户数据："+user+
-            "\n只返回 JSON。所有文字字段非空。verify 写需要确认的事项和查证途径，已确认则写依据。结构为 "+
-            "{\"plan\":{\"title\":\"计划名\",\"success\":\"最终验收标准\",\"strategy\":\"为什么这条路线足够，哪些因素不可控\",\"assumptions\":\"假设与可行性\",\"verify\":\"核验与分支\",\"schedule\":\"总周期和每周时间表\",\"weeklyMinutes\":300,\"first\":\"今天立即做什么\",\"review\":\"何时对照什么调整\",\"milestones\":[{\"title\":\"里程碑\",\"period\":\"相对或实际起止\",\"requires\":\"前提\",\"gate\":\"阶段过关条件\",\"actions\":[{\"action\":\"唯一动作短语\",\"how\":\"操作步骤\",\"when\":\"时段、时长、频率\",\"evidence\":\"成果短名\",\"doneState\":\"可观察的通过标准\",\"barrier\":\"具体阻碍\",\"fallback\":\"没通过就如何补救和重测\",\"capability\":\"所用能力短语\",\"moment\":\"准备\"}]}]}}";
+        return "本轮仅给一份计划总纲，逐阶段的详细行动另行生成。逆推最终实际结果、凭证、前提和外部审批，按执行顺序覆盖起点到核验最终结果。"+
+            "每个里程碑的验收应支撑下一阶段。相邻相关任务归组，长周期按可重复的考期或训练周期规划，不逐周重复列举。通常 3 至 6 个里程碑。"+
+            "期限或预算不够就说明差额和替代时程，不承诺成功。条件不全也给全程计划，把未知信息、查证途径和分支写入 verify。未给预算时估算高峰周分钟数并说明假设。"+
+            guidance(goal,mode)+Traits.outlineContext(root,goal)+"\n用户数据："+user+
+            "\n只返回紧凑 JSON，各文字字段用非空短句，不展开 actions。结构为 "+
+            "{\"plan\":{\"title\":\"计划名\",\"success\":\"终点和凭证\",\"strategy\":\"实现路线与不可控因素\",\"assumptions\":\"假设与可行性\",\"verify\":\"核验与分支\",\"schedule\":\"总周期和每周时间表\",\"weeklyMinutes\":300,\"first\":\"今天立即做什么\",\"review\":\"何时对照什么调整\",\"milestones\":[{\"title\":\"里程碑\",\"period\":\"起止窗口\",\"requires\":\"前提\",\"gate\":\"可核验的过关条件\"}]}}";
     }
     static JSONArray brief(JSONObject plan){
         JSONArray out=arr(),actions=a(plan,"actions");
@@ -113,36 +110,49 @@ final class GoalPlan {
         if(v.isEmpty())throw new IllegalArgumentException(where+" 缺少 "+field);
         return v;
     }
-    static JSONObject compile(JSONObject response,JSONObject goal,JSONObject inputs){
-        JSONObject raw=response.optJSONObject("plan");
-        if(raw==null)raw=response;
-        String mode=type(goal,inputs);
-        JSONObject path=obj("id",id(),"planVersion",1,"mode",mode,"created",System.currentTimeMillis(),
-            "goalTitle",s(goal,"title"),"details",s(goal,"details"),"inputs",copy(inputs));
+    static JSONObject header(JSONObject raw){
+        JSONObject path=obj();
         for(String k:new String[]{"title","success","strategy","assumptions","verify","schedule","first","review"})
             put(path,k,required(raw,k,"计划"));
         int minutes=raw.optInt("weeklyMinutes");
         if(minutes<=0||minutes>7*24*60)throw new IllegalArgumentException("请让模型重新核算每周投入分钟数");
         put(path,"weeklyMinutes",minutes);
+        return path;
+    }
+    static JSONObject stage(JSONObject group,int number){
+        JSONObject stage=obj();
+        for(String k:new String[]{"title","period","requires","gate"})put(stage,k,required(group,k,"里程碑 "+number));
+        return stage;
+    }
+    static JSONObject task(JSONObject task,String where,Set<String> names){
+        JSONObject act=obj();
+        for(String k:new String[]{"action","how","when","evidence","doneState","barrier","fallback","capability"})
+            put(act,k,required(task,k,where));
+        String name=Planning.normalize(s(act,"action"));
+        if(name.length()<2||!names.add(name))throw new IllegalArgumentException(where+" 行动名过短或重复，请区分具体交付物");
+        for(String k:new String[]{"difficultyName","strengthName","moment"})if(task.opt(k) instanceof String)put(act,k,s(task,k).trim());
+        return act;
+    }
+    static JSONObject compile(JSONObject response,JSONObject goal,JSONObject inputs){
+        JSONObject raw=response.optJSONObject("plan");
+        if(raw==null)raw=response;
+        JSONObject path=header(raw);
+        put(path,"id",id());put(path,"planVersion",1);put(path,"mode",type(goal,inputs));put(path,"created",System.currentTimeMillis());
+        put(path,"goalTitle",s(goal,"title"));put(path,"details",s(goal,"details"));put(path,"inputs",copy(inputs));
         JSONArray groups=a(raw,"milestones"),actions=arr(),milestones=arr();
         Set<String> names=new HashSet<>();
         if(groups.length()==0)throw new IllegalArgumentException("计划没有里程碑");
         for(int m=0;m<groups.length();m++){
-            JSONObject group=at(groups,m),stage=obj("id","M"+(m+1),"start",actions.length());
+            JSONObject group=at(groups,m),stage=stage(group,m+1);
+            put(stage,"id","M"+(m+1));put(stage,"start",actions.length());
             String where="里程碑 "+(m+1);
-            for(String k:new String[]{"title","period","requires","gate"})put(stage,k,required(group,k,where));
             JSONArray tasks=a(group,"actions");
             if(tasks.length()==0)throw new IllegalArgumentException(where+" 尚未安排具体行动");
             for(int j=0;j<tasks.length();j++){
-                JSONObject task=at(tasks,j);
                 String aid="A"+(actions.length()+1);
-                JSONObject act=obj("id",aid,"milestone",s(stage,"title"),"milestoneId",s(stage,"id"),
-                    "period",s(stage,"period"),"after",actions.length()==0?"":"A"+actions.length());
-                for(String k:new String[]{"action","how","when","evidence","doneState","barrier","fallback","capability"})
-                    put(act,k,required(task,k,where+" · "+aid));
-                String name=Planning.normalize(s(act,"action"));
-                if(name.length()<2||!names.add(name))throw new IllegalArgumentException(aid+" 行动名过短或重复，请区分具体交付物");
-                for(String k:new String[]{"difficultyName","strengthName","moment"})if(task.opt(k) instanceof String)put(act,k,s(task,k).trim());
+                JSONObject act=task(at(tasks,j),where+" · "+aid,names);
+                put(act,"id",aid);put(act,"milestone",s(stage,"title"));put(act,"milestoneId",s(stage,"id"));
+                put(act,"period",s(stage,"period"));put(act,"after",actions.length()==0?"":"A"+actions.length());
                 if(j==tasks.length()-1)put(act,"gate",s(stage,"gate"));
                 actions.put(act);
             }

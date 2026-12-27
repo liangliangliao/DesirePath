@@ -940,11 +940,17 @@ public class MainActivity extends Activity {
             applyScreenshotPolicy();
         }));
         CheckBox share=check(privacy,"启用匿名策略模板分享（默认关闭）",data.optBoolean("shareEnabled"));share.setOnCheckedChangeListener((b,checked)->perform(()->{put(data,"shareEnabled",checked);save();}));btn(privacy,"导出历史数据",false,this::export);
-        muted(privacy,"DesirePath V2.6.23");
+        muted(privacy,"DesirePath V2.6.24");
     }
     interface Result {void accept(JSONObject result);}
     void runAi(Route route,String message,String prompt,Result result){runAi(route,message,prompt,result,false);}
     void runAi(Route route,String message,String prompt,Result result,boolean processMapping){
+        runAi(route,message,prompt,result,processMapping,null);
+    }
+    void runPlanAi(String message,String prompt,boolean stream,Result result){
+        runAi(general(),message,prompt,result,false,stream?PlanStream.Mode.STREAM:PlanStream.Mode.BUFFERED);
+    }
+    private void runAi(Route route,String message,String prompt,Result result,boolean processMapping,PlanStream.Mode planMode){
         if(busy)return;
         if(processMapping){
             if(!Providers.processConsent(route==Route.AZURE,store.prefs.getBoolean("xaiaiConsent",false),store.prefs.getBoolean(Providers.AZURE_PROCESS_CONSENT,false))){
@@ -958,6 +964,7 @@ public class MainActivity extends Activity {
         ProgressDialog dialog=new ProgressDialog(this);
         dialog.setTitle(message);dialog.setMessage(progress.summary());dialog.setCancelable(false);
         dialog.setButton(DialogInterface.BUTTON_NEGATIVE,"停止等待",(d,w)->{
+            if(active!=progress)return;
             progress.cancel();active=null;busy=false;
             toast("已断开本次请求，服务端可能已计费");
         });
@@ -972,7 +979,7 @@ public class MainActivity extends Activity {
         });
         worker.submit(()->{
             try{
-                JSONObject response=Ai.send(route,endpoint,key,model,prompt,false,progress);
+                JSONObject response=Ai.send(route,endpoint,key,model,prompt,false,progress,planMode);
                 runOnUiThread(()->{
                     if(active!=progress||isFinishing()||isDestroyed())return;
                     active=null;busy=false;dialog.dismiss();perform(()->result.accept(response));
@@ -986,8 +993,12 @@ public class MainActivity extends Activity {
                         if(e instanceof java.net.UnknownHostException)reason="无法解析服务地址，请检查网络";
                         if(!(e instanceof InterruptedIOException)&&!String.valueOf(reason).contains(" 秒"))reason+="\n"+progress.summary();
                         String detail=model+"\n"+reason+"\n服务端可能已经计费。重试只重新发送当前步骤。";
+                        if(planMode!=null&&e instanceof InterruptedIOException){
+                            detail+="\n本段未完成，已保存的进度不受影响。";
+                            if("等待响应头".equals(progress.phase))detail+="若反复在此处断开，可换网络或在设置中切换部署，再从当前步骤继续。";
+                        }
                         AlertDialog.Builder failed=new AlertDialog.Builder(this).setTitle(message+" · 请求失败")
-                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,processMapping));
+                            .setNegativeButton("关闭",null).setPositiveButton("重试此步骤",(d,w)->runAi(route,message,prompt,result,processMapping,planMode));
                         if(detail.contains("模型返回预览")){
                             TextView view=txt(detail,15,Color.rgb(34,38,56),false);view.setTextIsSelectable(true);view.setPadding(dp(20),dp(12),dp(20),dp(12));
                             ScrollView scroll=new ScrollView(this);scroll.addView(view);failed.setView(scroll);

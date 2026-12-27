@@ -68,6 +68,10 @@ final class Ai {
         return send(route,endpoint,key,model,prompt,probe,new Transport.Progress());
     }
     static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe,Transport.Progress progress) throws Exception{
+        return send(route,endpoint,key,model,prompt,probe,progress,null);
+    }
+    static Request request(Route route,String endpoint,String key,String model,String prompt,boolean probe,PlanStream.Mode mode)throws Exception{
+        if(mode!=null&&(probe||route.xai()))throw new IllegalArgumentException("计划接口与任务不匹配");
         URL url=new URL(route.endpoint(endpoint));
         if(!"https".equalsIgnoreCase(url.getProtocol())||url.getHost().isEmpty()||url.getUserInfo()!=null)throw new IllegalArgumentException("仅支持有效的 HTTPS API 地址");
         if(model.trim().isEmpty()||key.trim().isEmpty())throw new IllegalArgumentException("请先在设置填写模型和 API Key");
@@ -76,28 +80,36 @@ final class Ai {
         Request.Builder builder=new Request.Builder().url(url).header(header,"Authorization".equals(header)?"Bearer "+key:key);
         if(wire==AzureWire.CLAUDE)builder.header("anthropic-version","2023-06-01");
         JSONObject payload=wire==null?route.payload(model,prompt):wire.body(model,prompt,probe);
-        if(route.xai()){
+        if(route.xai()||mode==PlanStream.Mode.STREAM){
             put(payload,"stream",true);
             builder.header("Accept","text/event-stream");
         }
-        Request request=builder.post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
-        JSONObject response=Transport.execute(request,route.xai(),wire!=null,progress);
-            String content=wire==null?route.parse(response):wire.read(response);
-            if(probe&&wire!=null){
-                if(content.isEmpty())throw new IOException("服务有响应，但未返回文本，请检查模型与所选接口");
-                return obj("ok",true);
-            }
-            String raw=content;
-            content=extractJson(content);
-            if(content.isEmpty())throw new IOException("AI 未返回可用结果");
-            try{
-                JSONObject parsed=parseModelJson(content);
-                if(route==Route.PROCESS)put(parsed,"_citations",Works.citations(response));
-                return parsed;
-            }catch(JSONException e){
-                throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。\n模型返回预览："+preview(raw,key));
-            }
-
+        return builder.post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
+    }
+    static JSONObject send(Route route,String endpoint,String key,String model,String prompt,boolean probe,Transport.Progress progress,PlanStream.Mode mode)throws Exception{
+        Request request=request(route,endpoint,key,model,prompt,probe,mode);
+        return receive(route,request,key,probe,progress,mode);
+    }
+    static JSONObject receive(Route route,Request request,String key,boolean probe,Transport.Progress progress,PlanStream.Mode mode)throws Exception{
+        AzureWire wire=route==Route.AZURE?AzureWire.type(request.url().toString()):null;
+        AzureWire planWire=mode==null?null:wire==null?AzureWire.CHAT:wire;
+        JSONObject response=Transport.execute(request,route.xai()||mode==PlanStream.Mode.STREAM,wire!=null,progress,planWire);
+        if(planWire!=null)PlanStream.validate(response,planWire);
+        String content=wire==null?route.parse(response):wire.read(response);
+        if(probe&&wire!=null){
+            if(content.isEmpty())throw new IOException("服务有响应，但未返回文本，请检查模型与所选接口");
+            return obj("ok",true);
+        }
+        String raw=content;
+        content=extractJson(content);
+        if(content.isEmpty())throw new IOException("AI 未返回可用结果");
+        try{
+            JSONObject parsed=parseModelJson(content);
+            if(route==Route.PROCESS)put(parsed,"_citations",Works.citations(response));
+            return parsed;
+        }catch(JSONException e){
+            throw new IOException("AI 未返回所需 JSON 结构，可重试或更换兼容模型。\n模型返回预览："+preview(raw,key));
+        }
     }
     static JSONObject parseModelJson(String content) throws JSONException{
         try{return new JSONObject(content);}

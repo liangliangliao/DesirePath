@@ -40,6 +40,11 @@ final class PlanScreens {
             ui.label(c,"待确认 · "+s(proposal,"title"));
             ui.btn(c,"查看计划草案与缺项",true,()->detail(goal,proposal,true));
         }
+        if(goal.has(PlanDraft.KEY)){
+            JSONObject pending=o(goal,PlanDraft.KEY);
+            ui.label(c,"生成进度已保存 · "+PlanDraft.label(pending));
+            ui.btn(c,"查看进度并继续生成",true,()->ui.perform(()->progress(goal,false)));
+        }
         ui.btn(c,GoalPlan.detailed(active)||GoalPlan.detailed(proposal)?"补充条件或修订计划":"让 AI 制定详细计划",!GoalPlan.detailed(active),()->form(goal));
     }
     JSONObject latest(JSONObject goal,JSONObject plan){
@@ -53,7 +58,8 @@ final class PlanScreens {
     void form(JSONObject g){
         ui.screen("制定详细计划",s(g,"title"),()->ui.goalDetail(g),false);
         JSONObject prior=g.has("proposal")?o(g,"proposal"):o(g,"plan");
-        JSONObject inputs=o(prior,"inputs");
+        JSONObject pending=o(g,PlanDraft.KEY);
+        JSONObject inputs=o(g.has(PlanDraft.KEY)?pending:prior,"inputs");
         LinearLayout c=ui.card();ui.heading(c,"从哪里出发");
         ui.muted(c,"以下均可留空。未确认的条件会作为假设或待核实事项。");
         Spinner mode=ui.select(c,"目标类型",GoalPlan.MODES,s(inputs,"mode"));
@@ -63,10 +69,12 @@ final class PlanScreens {
         EditText minutes=ui.edit(c,"每周可投入分钟数",budget==0?"":String.valueOf(budget),"例如 600 代表每周 10 小时",false);
         minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditText region=ui.edit(c,"地点、资格或外部规则",s(inputs,"conditions"),"如报考省份、专科或本科、已通过科目、官方通知",true);
-        Spinner mood=ui.select(c,"当前状态",new String[]{"未选择","疲惫","兴奋","焦虑","平静","抵触","低落","专注"},s(o(g,"params"),"emotion"));
-        EditText change=ui.edit(c,"希望重点解决或修改什么","","例如 工作日时间零散，需要每晚的练习和验收题",true);
+        Spinner mood=ui.select(c,"当前状态",new String[]{"未选择","疲惫","兴奋","焦虑","平静","抵触","低落","专注"},g.has(PlanDraft.KEY)?s(inputs,"emotion"):s(o(g,"params"),"emotion"));
+        EditText change=ui.edit(c,"希望重点解决或修改什么",s(pending,"feedback"),"例如 工作日时间零散，需要每晚的练习和验收题",true);
         JSONArray history=Planning.history(ui.data,g);
-        CheckBox use=ui.check(c,"参考同目标最近 "+history.length()+" 次进度和方法自评",history.length()>0);
+        CheckBox use=ui.check(c,"参考同目标最近 "+history.length()+" 次进度和方法自评",pending.optBoolean("history",history.length()>0));
+        CheckBox stream=ui.check(c,"流式接收计划（推荐）",pending.optBoolean("stream",true));
+        ui.muted(c,"先生成总纲，再逐个里程碑细化。每段单独请求，可能分别计费。进度自动保存，随时可以停止并从本段继续。");
         ui.muted(c,"计划服务会收到上述条件、目标和启用的现实特点。修订时会附上原计划摘要和待补项。采用新计划前，原计划和旅程保持不变。");
         ui.btn(c,GoalPlan.detailed(prior)?"查漏并修订整份计划":"生成一份完整计划",true,()->ui.perform(()->{
             int n;
@@ -76,20 +84,97 @@ final class PlanScreens {
             JSONObject spec=obj("today",ui.date(System.currentTimeMillis()),"mode",ui.val(mode),"baseline",ui.val(base),"deadline",ui.val(deadline),
                 "conditions",ui.val(region),"emotion",ui.val(mood));
             if(n>0)put(spec,"budgetMinutes",n);
-            String request=GoalPlan.request(ui.data,g,spec,use.isChecked()?history:arr(),ui.val(change));
-            generate(g,spec,request);
+            JSONObject draft=PlanDraft.start(g,spec,ui.val(change),use.isChecked(),stream.isChecked());
+            Runnable begin=()->ui.perform(()->{
+                ui.traits.write(g,PlanDraft.KEY,draft);
+                progress(g,true);
+            });
+            if(g.has(PlanDraft.KEY))new AlertDialog.Builder(ui).setTitle("重新生成计划？")
+                .setMessage("重新开始将替换未完成的生成进度。已采用的计划和历史旅程会保留。")
+                .setNegativeButton("取消",null).setPositiveButton("重新开始",(d,w)->begin.run()).show();
+            else begin.run();
         }));
     }
-    void generate(JSONObject g,JSONObject spec,String request){
-        ui.runAi(ui.general(),"制定计划并核对验收条件",request,response->{
-            JSONObject plan;
-            try{plan=GoalPlan.compile(response,g,spec);}
-            catch(IllegalArgumentException e){
-                new AlertDialog.Builder(ui).setTitle("计划结构需修正").setMessage(e.getMessage()+"。原有计划已保留。")
-                    .setNegativeButton("返回修改",null).setPositiveButton("请 AI 修正",(d,w)->generate(g,spec,request+"\n上次输出的问题："+e.getMessage()+"。请重新输出完整结构。")).show();return;
+    void progress(JSONObject g,boolean run){
+        JSONObject draft=o(g,PlanDraft.KEY),inputs=o(draft,"inputs");
+        JSONArray groups=PlanDraft.groups(draft);
+        int done=PlanDraft.next(draft);
+        ui.screen("制定详细计划",s(draft,"goalTitle"),()->ui.goalDetail(g),false);
+        LinearLayout c=ui.card();
+        ui.heading(c,groups.length()==0?"已保存计划条件":"已保存 "+done+" / "+groups.length()+" 个里程碑");
+        ui.muted(c,"开始于 "+s(inputs,"today")+" · 期限 "+(s(inputs,"deadline").isEmpty()?"待定":s(inputs,"deadline")));
+        if(!PlanDraft.current(g,draft)){
+            ui.paragraph(c,"目标已变更，请按新条件重新制定。");
+        }else if(PlanDraft.complete(draft)){
+            ui.btn(c,"查看完整草案",true,()->ui.perform(()->finish(g,draft)));
+            if(run){finish(g,draft);return;}
+        }else{
+            ui.label(c,"下一步 · "+PlanDraft.label(draft));
+            ui.muted(c,"继续时使用当前"+(ui.general()==Route.AZURE?" Azure 部署":"兼容接口")+" · "+ui.modelFor(ui.general())+
+                "。已保存的部分无需重新生成。每段单独请求，可能分别计费。");
+            CheckBox stream=ui.check(c,"流式接收计划（不支持时可取消）",draft.optBoolean("stream",true));
+            ui.btn(c,"继续生成",true,()->ui.perform(()->{
+                JSONObject updated=copy(draft);
+                put(updated,"stream",stream.isChecked());
+                ui.traits.write(g,PlanDraft.KEY,updated);
+                generate(g,updated,"");
+            }));
+        }
+        ui.btn(c,"修改条件并重新制定",false,()->form(g));
+        ui.btn(c,"清除本次生成进度",false,()->new AlertDialog.Builder(ui).setTitle("清除未完成的进度？")
+            .setMessage("已采用的计划、原有草案和旅程不受影响。")
+            .setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->ui.perform(()->{
+                Object old=g.remove(PlanDraft.KEY);
+                try{ui.save();}catch(RuntimeException e){put(g,PlanDraft.KEY,old);throw e;}
+                ui.goalDetail(g);
+            })).show());
+        if(groups.length()>0){
+            LinearLayout list=ui.card();
+            ui.heading(list,s(o(draft,"outline"),"title"));
+            ui.paragraph(list,s(o(draft,"outline"),"success"));
+            for(int i=0;i<groups.length();i++){
+                JSONObject stage=at(groups,i);
+                ui.label(list,(i<done?"已保存 · ":"待生成 · ")+s(stage,"title"));
+                ui.muted(list,s(stage,"period")+" · "+s(stage,"gate"));
+                JSONArray tasks=a(stage,"actions");
+                for(int j=0;j<tasks.length();j++)ui.paragraph(list,s(at(tasks,j),"action"));
             }
-            ui.traits.write(g,"proposal",plan);detail(g,plan,true);
+        }
+        if(run&&PlanDraft.current(g,draft)&&!PlanDraft.complete(draft))generate(g,draft,"");
+    }
+    void generate(JSONObject g,JSONObject draft,String correction){
+        String request=PlanDraft.prompt(ui.data,g,draft)+correction;
+        ui.runPlanAi(PlanDraft.label(draft),request,draft.optBoolean("stream",true),response->{
+            if(g.opt(PlanDraft.KEY)!=draft||!PlanDraft.current(g,draft))return;
+            JSONObject updated;
+            try{updated=PlanDraft.accept(draft,response);}
+            catch(IllegalArgumentException e){
+                new AlertDialog.Builder(ui).setTitle("本段结构需修正").setMessage(e.getMessage()+"。已保存的部分不受影响。")
+                    .setNegativeButton("关闭",null).setPositiveButton("只修正本段",(d,w)->ui.perform(()->
+                        generate(g,draft,"\n上次输出的问题："+e.getMessage()+"。请只修正并完整输出本次要求的结构。"))).show();
+                return;
+            }
+            checkpoint(g,updated);
         });
+    }
+    void checkpoint(JSONObject g,JSONObject updated){
+        try{ui.traits.write(g,PlanDraft.KEY,updated);}
+        catch(RuntimeException failure){
+            new AlertDialog.Builder(ui).setTitle("本段保存失败").setMessage(failure.getMessage()+" 重试保存不会再次调用 AI。")
+                .setNegativeButton("放弃本段",null).setPositiveButton("重试保存",(d,w)->ui.perform(()->checkpoint(g,updated))).show();
+            return;
+        }
+        int done=PlanDraft.next(updated);
+        // A malformed or unusually long outline must not trigger an unbounded chain of paid calls.
+        boolean pause=done>0&&done%PlanDraft.AUTO_STAGES==0&&!PlanDraft.complete(updated);
+        progress(g,!pause);
+    }
+    void finish(JSONObject g,JSONObject draft){
+        JSONObject plan=PlanDraft.finish(g,draft);
+        g.remove(PlanDraft.KEY);
+        try{ui.traits.write(g,"proposal",plan);}
+        catch(RuntimeException e){put(g,PlanDraft.KEY,draft);throw e;}
+        detail(g,plan,true);
     }
     void detail(JSONObject goal,JSONObject p,boolean draft){
         ui.screen(draft?"计划草案":"我的计划",s(p,"goalTitle"),()->ui.goalDetail(goal),false);

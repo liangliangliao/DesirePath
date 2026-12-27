@@ -34,11 +34,24 @@ final class Transport {
         return execute(request,stream,azure,new Progress());
     }
     static JSONObject execute(Request request,boolean stream,boolean azure,Progress progress)throws Exception{
+        return execute(request,stream,azure,progress,null);
+    }
+    static JSONObject execute(Request request,boolean stream,boolean azure,Progress progress,AzureWire planWire)throws Exception{
+        boolean planning=planWire!=null,receivedHeaders=false;
         String trace="";
-        Call call=CLIENT.newCall(request);
+        OkHttpClient client=CLIENT;
+        if(planning){
+            progress.phase="连接计划服务";
+            client=CLIENT.newBuilder().eventListener(new okhttp3.EventListener(){
+                @Override public void requestBodyStart(Call call){progress.phase="发送计划条件";}
+                @Override public void requestBodyEnd(Call call,long byteCount){progress.phase="等待响应头";}
+            }).build();
+        }
+        Call call=client.newCall(request);
         progress.call=call;
         if(progress.cancelled)call.cancel();
         try(Response response=call.execute()){
+            receivedHeaders=true;
             String id=response.header("x-request-id",response.header("x-ms-request-id",""));
             if(id!=null&&id.matches("[a-zA-Z0-9._-]{1,100}"))trace=" · 请求 ID "+id;
             if(!response.isSuccessful()){
@@ -48,6 +61,10 @@ final class Transport {
                     if(code==401)reason="项目令牌已过期或无效，请更新 ai.azure.com 的 Entra 令牌";
                     if(code==403)reason="请检查当前身份的项目部署读取权限和网络限制";
                     if(code==404)reason="请核对项目终结点和项目名称";
+                }else if(planning){
+                    if(code==429)reason="计划服务已限流，请稍后继续";
+                    if(code>=500)reason="计划服务暂不可用，请稍后继续";
+                    if(stream&&(code==400||code==406||code==422))reason+="。若接口不支持流式输出，关闭弹窗后可取消流式接收";
                 }else if(stream){
                     if(code==429)reason="已限流或额度不足，请稍后再试";
                     if(code>=500)reason="xAI 服务暂不可用，请稍后再试";
@@ -57,7 +74,7 @@ final class Transport {
             }
             ResponseBody body=response.body();
             if(body==null)throw new EOFException();
-            progress.phase="读取响应";
+            progress.phase=planning?"已连接，等待计划正文":"读取响应";
             BufferedReader reader=new BufferedReader(body.charStream());
             if(stream){
                 // Some gateways omit text/event-stream or override it with text/plain.
@@ -70,7 +87,7 @@ final class Transport {
                 reader.reset();
                 if(first=='d'||first=='e'||first==':'||first=='i'||first=='r'||
                         (first!='{'&&response.header("Content-Type","").toLowerCase(Locale.ROOT).contains("text/event-stream")))
-                    return events(reader,progress);
+                    return events(reader,progress,planning?new PlanStream(planWire,progress):null);
             }
             StringBuilder buf=new StringBuilder();
             char[] part=new char[8192];int n;
@@ -87,8 +104,8 @@ final class Transport {
                 error.contains("end of stream")||error.contains("stream was reset")||error.contains("closed")){
                 String reason=e instanceof InterruptedIOException?"请求超时":"连接中断";
                 boolean waiting="等待响应头".equals(progress.phase);
-                if(e instanceof EOFException&&stream&&!waiting)reason="未收到完整结束事件";
-                String phase=waiting||"读取响应".equals(progress.phase)?"":"读取响应 · ";
+                if(e instanceof EOFException&&stream&&receivedHeaders)reason="未收到完整结束事件";
+                String phase=planning||waiting||"读取响应".equals(progress.phase)?"":"读取响应 · ";
                 throw new InterruptedIOException(reason+" · "+phase+progress.summary()+trace);
             }
             throw e;
@@ -96,6 +113,9 @@ final class Transport {
     }
     static JSONObject events(BufferedReader in)throws Exception{return events(in,new Progress());}
     static JSONObject events(BufferedReader in,Progress progress)throws Exception{
+        return events(in,progress,null);
+    }
+    static JSONObject events(BufferedReader in,Progress progress,PlanStream plan)throws Exception{
         StringBuilder pending=new StringBuilder(),delta=new StringBuilder();
         JSONArray items=arr();
         String eventName="",doneText="";
@@ -104,9 +124,10 @@ final class Transport {
             String line;
             try{line=in.readLine();}
             catch(IOException e){
-                if(progress.cancelled||pending.length()>0||!eventName.isEmpty())throw e;
+                if(plan!=null||progress.cancelled||pending.length()>0||!eventName.isEmpty())throw e;
                 return recover(items,doneText,e);
             }
+            if(line==null&&plan!=null&&pending.length()==0)throw new EOFException();
             if(line==null&&!eventName.isEmpty()&&pending.length()==0)throw new EOFException();
             if(line==null&&pending.length()==0)return recover(items,doneText,new EOFException());
             if(line!=null&&!line.isEmpty()){
@@ -119,13 +140,18 @@ final class Transport {
             String name=eventName;eventName="";
             String json=pending.toString().trim();pending.setLength(0);
             if(json.isEmpty())continue;
-            if("[DONE]".equals(json))return recover(items,doneText.isEmpty()?delta.toString():doneText,new EOFException());
+            if("[DONE]".equals(json))return plan!=null?plan.chatDone():recover(items,doneText.isEmpty()?delta.toString():doneText,new EOFException());
             JSONObject event;
             try{event=new JSONObject(json);}catch(JSONException e){
                 if(line==null||!json.endsWith("}"))throw new EOFException();
-                throw new IOException("xAI 流事件格式异常 · "+progress.summary());
+                throw new IOException((plan!=null?"计划":"xAI")+"流事件格式异常 · "+progress.summary());
             }
             String type=event.optString("type",name);
+            if(plan!=null){
+                JSONObject complete=plan.event(type,event);
+                if(complete!=null)return complete;
+                continue;
+            }
             switch(type){
                 case "response.created":case "response.in_progress":progress.phase="已连接，等待模型";break;
                 case "response.web_search_call.searching":case "response.web_search_call.in_progress":
